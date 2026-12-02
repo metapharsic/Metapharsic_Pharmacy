@@ -3,6 +3,7 @@ import type { Metadata } from 'next'
 import type { MovementRow } from '@/components/inventory/movements-table'
 import { MovementsView } from '@/components/inventory/movements-view'
 import { can, getSession } from '@/lib/auth/auth-helpers'
+import { getTenantContext } from '@/lib/auth/tenant-context'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { getMovements } from '@/lib/inventory/inventory-service'
 
@@ -13,8 +14,19 @@ export default async function InventoryMovementsPage({
 }: {
   searchParams?: { branchId?: string; categoryId?: string }
 }) {
-  const [canRead, session] = await Promise.all([can(PERMISSIONS.INVENTORY_READ), getSession()])
-  const defaultBranchId = session?.user?.branchId ?? null
+  const [canRead, session, tenant] = await Promise.all([
+    can(PERMISSIONS.INVENTORY_READ),
+    getSession(),
+    getTenantContext(),
+  ])
+  const defaultBranchId = tenant?.organizationId
+    ? (searchParams?.branchId && tenant.orgBranchIds.includes(searchParams.branchId)
+        ? searchParams.branchId
+        : (tenant.branchId ?? tenant.orgBranchIds[0] ?? '__no_such_branch__'))
+    : (session?.user?.branchId ?? undefined)
+  const orgFilter = session?.user?.isSuperAdmin
+    ? undefined
+    : (tenant?.organizationId || session?.user?.organizationId || '__NO_ACCESS__')
 
   if (!canRead) {
     return (
@@ -35,7 +47,8 @@ export default async function InventoryMovementsPage({
   const firstPage = await getMovements({
     page: 1,
     limit: 20,
-    branchId: defaultBranchId ?? undefined,
+    branchId: defaultBranchId,
+    organizationId: orgFilter,
   })
 
   const initialRows: MovementRow[] = firstPage.data.map((m) => ({

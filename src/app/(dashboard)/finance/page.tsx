@@ -29,7 +29,7 @@ export default async function FinancialManagementPage() {
 
   const [summary, ledgersResult] = await Promise.all([
     getFinanceSummary(financeDateRangeSchema.parse({}), session.user),
-    listLedgers(ledgerListQuerySchema.parse({ limit: 20 })),
+    listLedgers(ledgerListQuerySchema.parse({ limit: 20 }), session.user),
   ])
 
   const ledgers: LedgerRow[] = ledgersResult.data.map((ledger) => ({

@@ -12,6 +12,7 @@ import type {
 } from '@prisma/client'
 
 import prisma from '@/lib/db/prisma'
+import { isLegacyOrganization } from '@/lib/organization/legacy-check'
 
 // ─── Types ────────────────────────────────────────────────────
 
@@ -56,26 +57,45 @@ export interface ProductListResult {
 
 // ─── Category Service ────────────────────────────────────────
 
+async function getCategoryOrgWhere(organizationId?: string): Promise<Prisma.CategoryWhereInput> {
+  if (!organizationId) return {}
+  if (organizationId === '__NO_ACCESS__') return { organizationId: '__NO_ACCESS__' }
+  const legacy = await isLegacyOrganization(organizationId)
+  return legacy ? { OR: [{ organizationId: null }, { organizationId }] } : { organizationId }
+}
+
 export async function getCategories(params?: {
   parentId?: string | null
   isActive?: boolean
   includeChildren?: boolean
+  organizationId?: string
 }): Promise<Category[]> {
-  const { parentId, isActive, includeChildren } = params ?? {}
+  const { parentId, isActive, includeChildren, organizationId } = params ?? {}
+  const orgWhere = await getCategoryOrgWhere(organizationId)
 
   return prisma.category.findMany({
     where: {
+      ...orgWhere,
       parentId: parentId ?? undefined,
       isActive: isActive ?? undefined,
     },
     include: {
       children: includeChildren
         ? {
-            where: { isActive: isActive ?? undefined },
+            where: {
+              ...orgWhere,
+              isActive: isActive ?? undefined,
+            },
             orderBy: { sortOrder: 'asc' },
           }
         : false,
-      _count: { select: { products: true } },
+      _count: {
+        select: {
+          products: organizationId
+            ? { where: { product: { organizationId } } }
+            : true,
+        },
+      },
     },
     orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
   })
@@ -101,14 +121,12 @@ export async function getDescendantCategoryIds(rootCategoryId: string): Promise<
 }
 
 export async function getCategoryTree(organizationId?: string): Promise<CategoryNode[]> {
+  const catOrgWhere = await getCategoryOrgWhere(organizationId)
   const [categories, productCategoryRows] = await Promise.all([
     prisma.category.findMany({
       where: {
         isActive: true,
-        OR: [
-          { organizationId: null },
-          ...(organizationId ? [{ organizationId }] : []),
-        ],
+        ...catOrgWhere,
       },
       orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
     }),
@@ -222,13 +240,11 @@ export async function deleteCategory(id: string): Promise<Category> {
 export async function getCategoryOptions(organizationId?: string): Promise<
   { id: string; name: string; slug: string; parentId: string | null; parentName?: string | null }[]
 > {
+  const catOrgWhere = await getCategoryOrgWhere(organizationId)
   const categories = await prisma.category.findMany({
     where: {
       isActive: true,
-      OR: [
-        { organizationId: null },
-        ...(organizationId ? [{ organizationId }] : []),
-      ],
+      ...catOrgWhere,
     },
     select: {
       id: true,
@@ -250,9 +266,65 @@ export async function getCategoryOptions(organizationId?: string): Promise<
 
 // ─── HSN Code Service ────────────────────────────────────────
 
-export async function getHsnCodes(): Promise<HsnCode[]> {
+type TenantHsnClaimMap = Record<
+  string,
+  {
+    code: string
+    description: string
+    gstRate: number
+    cgstRate: number
+    sgstRate: number
+    igstRate: number
+    cessRate: number
+    isActive: boolean
+  }
+>
+
+async function readTenantHsnClaims(organizationId?: string): Promise<TenantHsnClaimMap> {
+  if (!organizationId || organizationId === '__NO_ACCESS__') return {}
+  try {
+    const setting = await prisma.organizationSetting?.findUnique?.({
+      where: { organizationId_key: { organizationId, key: 'TENANT_HSN_CLAIMS' } },
+    })
+    return setting?.value ? (JSON.parse(setting.value) as TenantHsnClaimMap) : {}
+  } catch {
+    return {}
+  }
+}
+
+export async function getHsnCodes(organizationId?: string): Promise<HsnCode[]> {
+  if (!organizationId) {
+    return prisma.hsnCode.findMany({
+      where: { isActive: true },
+      orderBy: { code: 'asc' },
+    })
+  }
+  if (organizationId === '__NO_ACCESS__') {
+    return prisma.hsnCode.findMany({
+      where: { isActive: true, organizationId: '__NO_ACCESS__' },
+      orderBy: { code: 'asc' },
+    })
+  }
+  const legacy = await isLegacyOrganization(organizationId)
+  if (legacy) {
+    return prisma.hsnCode.findMany({
+      where: {
+        isActive: true,
+        OR: [{ organizationId: null }, { organizationId }],
+      },
+      orderBy: { code: 'asc' },
+    })
+  }
+  const claims = await readTenantHsnClaims(organizationId)
+  const claimedCodes = Object.keys(claims)
   return prisma.hsnCode.findMany({
-    where: { isActive: true },
+    where: {
+      isActive: true,
+      OR: [
+        { organizationId },
+        ...(claimedCodes.length > 0 ? [{ code: { in: claimedCodes } }] : []),
+      ],
+    },
     orderBy: { code: 'asc' },
   })
 }
@@ -264,26 +336,79 @@ export async function getHsnCodeByCode(code: string): Promise<HsnCode | null> {
 export async function listHsnCodesDetailed(query: {
   search?: string
   isActive?: boolean
+  organizationId?: string
+  isSuperAdmin?: boolean
 } = {}): Promise<(HsnCode & { _count: { products: number } })[]> {
-  const where: Prisma.HsnCodeWhereInput = {}
+  const andClauses: Prisma.HsnCodeWhereInput[] = []
 
   if (query.search) {
-    where.OR = [
-      { code: { contains: query.search, mode: 'insensitive' } },
-      { description: { contains: query.search, mode: 'insensitive' } },
-    ]
+    andClauses.push({
+      OR: [
+        { code: { contains: query.search, mode: 'insensitive' } },
+        { description: { contains: query.search, mode: 'insensitive' } },
+      ],
+    })
   }
 
   if (query.isActive !== undefined) {
-    where.isActive = query.isActive
+    andClauses.push({ isActive: query.isActive })
   }
 
-  return prisma.hsnCode.findMany({
+  let claims: TenantHsnClaimMap = {}
+  if (!query.isSuperAdmin) {
+    const orgId = query.organizationId
+    if (!orgId || orgId === '__NO_ACCESS__') {
+      andClauses.push({ organizationId: '__NO_ACCESS__' })
+    } else {
+      const legacy = await isLegacyOrganization(orgId)
+      if (legacy) {
+        andClauses.push({ OR: [{ organizationId: null }, { organizationId: orgId }] })
+      } else {
+        claims = await readTenantHsnClaims(orgId)
+        const claimedCodes = Object.keys(claims)
+        if (claimedCodes.length > 0) {
+          andClauses.push({
+            OR: [{ organizationId: orgId }, { code: { in: claimedCodes } }],
+          })
+        } else {
+          andClauses.push({ organizationId: orgId })
+        }
+      }
+    }
+  }
+
+  const where: Prisma.HsnCodeWhereInput = andClauses.length > 0 ? { AND: andClauses } : {}
+
+  const rows = await prisma.hsnCode.findMany({
     where,
     include: {
-      _count: { select: { products: true } },
+      _count: {
+        select: {
+          products:
+            query.organizationId && query.organizationId !== '__NO_ACCESS__'
+              ? { where: { organizationId: query.organizationId } }
+              : true,
+        },
+      },
     },
     orderBy: { code: 'asc' },
+  })
+
+  if (Object.keys(claims).length === 0) return rows
+
+  return rows.map((row) => {
+    const override = claims[row.code]
+    if (!override || row.organizationId === query.organizationId) return row
+    return {
+      ...row,
+      description: override.description ?? row.description,
+      gstRate: override.gstRate as any,
+      cgstRate: override.cgstRate as any,
+      sgstRate: override.sgstRate as any,
+      igstRate: override.igstRate as any,
+      cessRate: override.cessRate as any,
+      isActive: override.isActive ?? row.isActive,
+    }
   })
 }
 
@@ -292,13 +417,62 @@ export async function createHsnCode(input: {
   description: string
   gstRate: number
   cessRate?: number
+  organizationId?: string
 }): Promise<HsnCode> {
+  const cleanCode = input.code.trim()
   const halfRate = input.gstRate / 2
   const cess = input.cessRate ?? 0
 
+  if (input.organizationId) {
+    const existing = await prisma.hsnCode.findUnique({ where: { code: cleanCode } })
+    if (existing) {
+      if (existing.organizationId === input.organizationId) {
+        throw new Error('Unique constraint failed on the fields: (`code`)')
+      }
+      const claims = await readTenantHsnClaims(input.organizationId)
+      if (claims[cleanCode]) {
+        throw new Error('Unique constraint failed on the fields: (`code`)')
+      }
+      const nextClaims: TenantHsnClaimMap = {
+        ...claims,
+        [cleanCode]: {
+          code: cleanCode,
+          description: input.description.trim(),
+          gstRate: input.gstRate,
+          cgstRate: halfRate,
+          sgstRate: halfRate,
+          igstRate: input.gstRate,
+          cessRate: cess,
+          isActive: true,
+        },
+      }
+      await prisma.organizationSetting.upsert({
+        where: { organizationId_key: { organizationId: input.organizationId, key: 'TENANT_HSN_CLAIMS' } },
+        create: {
+          organizationId: input.organizationId,
+          key: 'TENANT_HSN_CLAIMS',
+          value: JSON.stringify(nextClaims),
+        },
+        update: {
+          value: JSON.stringify(nextClaims),
+        },
+      })
+      return {
+        ...existing,
+        description: input.description.trim(),
+        gstRate: input.gstRate as any,
+        cgstRate: halfRate as any,
+        sgstRate: halfRate as any,
+        igstRate: input.gstRate as any,
+        cessRate: cess as any,
+        isActive: true,
+      }
+    }
+  }
+
   return prisma.hsnCode.create({
     data: {
-      code: input.code.trim(),
+      code: cleanCode,
       description: input.description.trim(),
       gstRate: input.gstRate,
       cgstRate: halfRate,
@@ -306,6 +480,7 @@ export async function createHsnCode(input: {
       igstRate: input.gstRate,
       cessRate: cess,
       isActive: true,
+      ...(input.organizationId ? { organizationId: input.organizationId } : {}),
     },
   })
 }
@@ -317,8 +492,65 @@ export async function updateHsnCode(
     gstRate?: number
     cessRate?: number
     isActive?: boolean
-  }
+  },
+  organizationId?: string
 ): Promise<HsnCode> {
+  if (organizationId) {
+    const existing = await prisma.hsnCode.findUnique({ where: { id } })
+    if (!existing) throw new Error('Not Found: HSN Code not found')
+
+    // If a non-owner tenant edits a claimed global HSN code, store override per-tenant
+    if (existing.organizationId !== organizationId) {
+      if (existing.organizationId && existing.organizationId !== organizationId) {
+        throw new Error('Not Found: HSN Code not found')
+      }
+      if (!(await isLegacyOrganization(organizationId))) {
+        const claims = await readTenantHsnClaims(organizationId)
+        const prev = claims[existing.code] || {
+          code: existing.code,
+          description: existing.description,
+          gstRate: Number(existing.gstRate),
+          cgstRate: Number(existing.cgstRate),
+          sgstRate: Number(existing.sgstRate),
+          igstRate: Number(existing.igstRate),
+          cessRate: Number(existing.cessRate),
+          isActive: existing.isActive,
+        }
+        const nextGst = input.gstRate !== undefined ? input.gstRate : prev.gstRate
+        const updatedClaim = {
+          ...prev,
+          ...(input.description !== undefined ? { description: input.description.trim() } : {}),
+          ...(input.gstRate !== undefined
+            ? { gstRate: nextGst, cgstRate: nextGst / 2, sgstRate: nextGst / 2, igstRate: nextGst }
+            : {}),
+          ...(input.cessRate !== undefined ? { cessRate: input.cessRate } : {}),
+          ...(input.isActive !== undefined ? { isActive: input.isActive } : {}),
+        }
+        await prisma.organizationSetting.upsert({
+          where: { organizationId_key: { organizationId, key: 'TENANT_HSN_CLAIMS' } },
+          create: {
+            organizationId,
+            key: 'TENANT_HSN_CLAIMS',
+            value: JSON.stringify({ ...claims, [existing.code]: updatedClaim }),
+          },
+          update: {
+            value: JSON.stringify({ ...claims, [existing.code]: updatedClaim }),
+          },
+        })
+        return {
+          ...existing,
+          description: updatedClaim.description,
+          gstRate: updatedClaim.gstRate as any,
+          cgstRate: updatedClaim.cgstRate as any,
+          sgstRate: updatedClaim.sgstRate as any,
+          igstRate: updatedClaim.igstRate as any,
+          cessRate: updatedClaim.cessRate as any,
+          isActive: updatedClaim.isActive,
+        }
+      }
+    }
+  }
+
   const data: Prisma.HsnCodeUpdateInput = {}
 
   if (input.description !== undefined) {
@@ -347,14 +579,51 @@ export async function updateHsnCode(
   })
 }
 
-export async function deleteHsnCode(id: string): Promise<{ deleted: boolean; deactivated?: boolean }> {
+export async function deleteHsnCode(
+  id: string,
+  organizationId?: string
+): Promise<{ deleted: boolean; deactivated?: boolean }> {
   const hsn = await prisma.hsnCode.findUnique({
     where: { id },
-    include: { _count: { select: { products: true } } },
+    include: {
+      _count: {
+        select: {
+          products: organizationId ? { where: { organizationId } } : true,
+        },
+      },
+    },
   })
 
   if (!hsn) {
     throw new Error('Not Found: HSN Code not found')
+  }
+
+  if (organizationId && hsn.organizationId !== organizationId) {
+    if (hsn.organizationId) {
+      throw new Error('Not Found: HSN Code not found')
+    }
+    if (!(await isLegacyOrganization(organizationId))) {
+      const claims = await readTenantHsnClaims(organizationId)
+      if (!claims[hsn.code]) {
+        throw new Error('Not Found: HSN Code not found')
+      }
+      if (hsn._count.products > 0) {
+        claims[hsn.code].isActive = false
+        await prisma.organizationSetting.upsert({
+          where: { organizationId_key: { organizationId, key: 'TENANT_HSN_CLAIMS' } },
+          create: { organizationId, key: 'TENANT_HSN_CLAIMS', value: JSON.stringify(claims) },
+          update: { value: JSON.stringify(claims) },
+        })
+        return { deleted: false, deactivated: true }
+      }
+      delete claims[hsn.code]
+      await prisma.organizationSetting.upsert({
+        where: { organizationId_key: { organizationId, key: 'TENANT_HSN_CLAIMS' } },
+        create: { organizationId, key: 'TENANT_HSN_CLAIMS', value: JSON.stringify(claims) },
+        update: { value: JSON.stringify(claims) },
+      })
+      return { deleted: true }
+    }
   }
 
   if (hsn._count.products > 0) {

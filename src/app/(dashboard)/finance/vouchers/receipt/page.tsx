@@ -55,7 +55,11 @@ export default async function ReceiptVouchersPage() {
       branchId: session.user.branchId,
       organizationId,
     }),
-    getEligibleReceiptLedgers(session.user.branchId ?? undefined),
+    getEligibleReceiptLedgers(
+      session.user.branchId ?? undefined,
+      organizationId,
+      session.user.isSuperAdmin
+    ),
     prisma.customer.findMany({
       where: {
         ...(organizationId ? { organizationId } : {}),

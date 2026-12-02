@@ -3,6 +3,7 @@ import { format } from 'date-fns'
 
 import prisma from '@/lib/db/prisma'
 import { ensureDefaultLedgers } from '@/lib/finance/coa-seed'
+import { isLegacyOrganization } from '@/lib/organization/legacy-check'
 import { escapeXml, formatNum, formatTallyDate } from '@/lib/tally/tally-xml-builder'
 import type { CreateReceiptVoucherInput, InstrumentType, ReceiptVoucherQuery } from './voucher-validations'
 
@@ -58,9 +59,27 @@ async function generateReceiptVoucherNumber(tx: Prisma.TransactionClient): Promi
 /**
  * Fetch eligible Debit accounts (Cash-in-Hand and Bank Accounts).
  */
-export async function getEligibleReceiptLedgers(_branchId?: string) {
+export async function getEligibleReceiptLedgers(
+  _branchId?: string,
+  organizationId?: string,
+  isSuperAdmin?: boolean
+) {
+  let orgWhere: any = {}
+  let allowDefaultSeed = true
+  if (!isSuperAdmin) {
+    const orgId = organizationId || '__NO_ACCESS__'
+    const legacy = await isLegacyOrganization(orgId)
+    if (legacy) {
+      orgWhere = { OR: [{ organizationId: null }, { organizationId: orgId }] }
+    } else {
+      orgWhere = { organizationId: orgId }
+      allowDefaultSeed = false
+    }
+  }
+
   let ledgers = await prisma.ledger.findMany({
     where: {
+      ...orgWhere,
       OR: [
         { group: { in: ['Cash-in-Hand', 'Bank Accounts'] } },
         { code: { in: ['1010', '1011', '1020', '1021', '1022'] } },
@@ -79,10 +98,11 @@ export async function getEligibleReceiptLedgers(_branchId?: string) {
     },
   })
 
-  if (ledgers.length === 0) {
+  if (ledgers.length === 0 && allowDefaultSeed) {
     await ensureDefaultLedgers()
     ledgers = await prisma.ledger.findMany({
       where: {
+        ...orgWhere,
         OR: [
           { group: { in: ['Cash-in-Hand', 'Bank Accounts'] } },
           { code: { in: ['1010', '1011', '1020', '1021', '1022'] } },

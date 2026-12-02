@@ -924,10 +924,11 @@ export async function getAdjustments(
   summary?: AdjustmentAnalyticsSummary
   pagination: { page: number; limit: number; total: number; pages: number }
 }> {
-  const { page = 1, limit = 20, search, branchId, productId, supplierId, status, adjustmentType } = params
+  const { page = 1, limit = 20, search, branchId, organizationId, productId, supplierId, status, adjustmentType } = params
 
   const where: Prisma.StockAdjustmentWhereInput = {}
   if (branchId) where.branchId = branchId
+  if (organizationId) where.branch = { organizationId }
   if (productId) where.productId = productId
   if (status) where.status = status
   if (adjustmentType) where.adjustmentType = adjustmentType
@@ -942,6 +943,7 @@ export async function getAdjustments(
     // StockAdjustment has no product relation; resolve matching product ids first.
     const products = await prisma.product.findMany({
       where: {
+        ...(organizationId ? { organizationId } : {}),
         OR: [
           { name: { contains: search, mode: 'insensitive' } },
           { sku: { contains: search, mode: 'insensitive' } },

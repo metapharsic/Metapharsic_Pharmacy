@@ -19,12 +19,16 @@ const updateHsnSchema = z.object({
 // PUT /api/hsn-codes/[id]
 export async function PUT(req: NextRequest, { params }: { params: { id: string } }) {
   try {
-    await requirePermission(PERMISSIONS.SETTINGS_MANAGE)
+    const user = await requirePermission(PERMISSIONS.SETTINGS_MANAGE)
 
     const body: unknown = await req.json()
     const data = updateHsnSchema.parse(body)
 
-    const updated = await updateHsnCode(params.id, data)
+    const updated = await updateHsnCode(
+      params.id,
+      data,
+      user.isSuperAdmin ? undefined : (user.organizationId ?? undefined)
+    )
     return NextResponse.json({ success: true, data: updated })
   } catch (err) {
     if (err instanceof z.ZodError) {
@@ -58,9 +62,12 @@ export async function PUT(req: NextRequest, { params }: { params: { id: string }
 // DELETE /api/hsn-codes/[id]
 export async function DELETE(_req: NextRequest, { params }: { params: { id: string } }) {
   try {
-    await requirePermission(PERMISSIONS.SETTINGS_MANAGE)
+    const user = await requirePermission(PERMISSIONS.SETTINGS_MANAGE)
 
-    const result = await deleteHsnCode(params.id)
+    const result = await deleteHsnCode(
+      params.id,
+      user.isSuperAdmin ? undefined : (user.organizationId ?? undefined)
+    )
     return NextResponse.json({
       success: true,
       message: result.deleted

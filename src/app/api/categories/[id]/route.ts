@@ -17,10 +17,10 @@ type RouteParams = { params: { id: string } }
 // GET /api/categories/:id
 export async function GET(_req: NextRequest, { params }: RouteParams) {
   try {
-    await requirePermission(PERMISSIONS.PRODUCTS_READ)
+    const user = await requirePermission(PERMISSIONS.PRODUCTS_READ)
 
     const category = await getCategoryById(params.id)
-    if (!category) {
+    if (!category || (!user.isSuperAdmin && (category as any).organizationId && (category as any).organizationId !== user.organizationId)) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Category not found' } },
         { status: 404 }
@@ -38,10 +38,10 @@ export async function GET(_req: NextRequest, { params }: RouteParams) {
 // PUT /api/categories/:id
 export async function PUT(req: NextRequest, { params }: RouteParams) {
   try {
-    await requirePermission(PERMISSIONS.CATEGORIES_MANAGE)
+    const user = await requirePermission(PERMISSIONS.CATEGORIES_MANAGE)
 
     const existing = await getCategoryById(params.id)
-    if (!existing) {
+    if (!existing || (!user.isSuperAdmin && (existing as any).organizationId && (existing as any).organizationId !== user.organizationId)) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Category not found' } },
         { status: 404 }
@@ -111,10 +111,10 @@ export async function PUT(req: NextRequest, { params }: RouteParams) {
 // DELETE /api/categories/:id (soft delete — deactivate)
 export async function DELETE(_req: NextRequest, { params }: RouteParams) {
   try {
-    await requirePermission(PERMISSIONS.CATEGORIES_MANAGE)
+    const user = await requirePermission(PERMISSIONS.CATEGORIES_MANAGE)
 
     const existing = await getCategoryById(params.id)
-    if (!existing) {
+    if (!existing || (!user.isSuperAdmin && (existing as any).organizationId && (existing as any).organizationId !== user.organizationId)) {
       return NextResponse.json(
         { success: false, error: { code: 'NOT_FOUND', message: 'Category not found' } },
         { status: 404 }

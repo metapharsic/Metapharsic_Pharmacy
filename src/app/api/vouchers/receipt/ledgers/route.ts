@@ -8,9 +8,13 @@ import { getEligibleReceiptLedgers } from '@/lib/vouchers/voucher-service'
 // GET /api/vouchers/receipt/ledgers
 export async function GET(req: NextRequest) {
   try {
-    await requirePermission(PERMISSIONS.FINANCE_READ)
+    const user = await requirePermission(PERMISSIONS.FINANCE_READ)
     const branchId = req.nextUrl.searchParams.get('branchId') || undefined
-    const ledgers = await getEligibleReceiptLedgers(branchId)
+    const ledgers = await getEligibleReceiptLedgers(
+      branchId,
+      user.organizationId ?? undefined,
+      user.isSuperAdmin
+    )
 
     return NextResponse.json({
       success: true,

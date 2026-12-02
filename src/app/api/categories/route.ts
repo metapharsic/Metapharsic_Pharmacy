@@ -32,6 +32,7 @@ export async function GET(req: NextRequest) {
       parentId: parentId ?? undefined,
       isActive: isActiveRaw === null ? undefined : isActiveRaw === 'true',
       includeChildren: parentId === null,
+      organizationId: orgId,
     })
 
     return NextResponse.json({ success: true, data })
@@ -45,14 +46,17 @@ export async function GET(req: NextRequest) {
 // POST /api/categories
 export async function POST(req: NextRequest) {
   try {
-    await requirePermission(PERMISSIONS.CATEGORIES_MANAGE)
+    const user = await requirePermission(PERMISSIONS.CATEGORIES_MANAGE)
 
     const body: unknown = await req.json()
     const data = createCategorySchema.parse(body)
 
     // Slug uniqueness
     const existing = await getCategoryBySlug(data.slug)
-    if (existing) {
+    const slugToUse = existing && user.organizationId
+      ? `${data.slug}-${user.organizationId.slice(-5).toLowerCase()}`
+      : data.slug
+    if (existing && (!user.organizationId || (existing as any).organizationId === user.organizationId)) {
       return NextResponse.json(
         { success: false, error: { code: 'CONFLICT', message: 'Category slug already in use' } },
         { status: 409 }
@@ -61,12 +65,13 @@ export async function POST(req: NextRequest) {
 
     const category = await createCategory({
       name: data.name,
-      slug: data.slug,
+      slug: slugToUse,
       description: data.description ?? null,
       parentId: data.parentId ?? null,
       imageUrl: data.imageUrl || null,
       sortOrder: data.sortOrder,
       isActive: data.isActive,
+      organizationId: user.organizationId || null,
     })
 
     return NextResponse.json(

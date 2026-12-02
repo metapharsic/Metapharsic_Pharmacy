@@ -1153,6 +1153,7 @@ enum LedgerEntryType {
 
 model Ledger {
   group          String?
+  organizationId String?
   voucherEntries VoucherEntry[]
   id             String         @id @default(cuid())
   code           String         @unique
@@ -1167,6 +1168,7 @@ model Ledger {
   children Ledger[]      @relation("LedgerTree")
   entries  LedgerEntry[]
 
+  @@index([organizationId])
   @@map("ledgers")
 }
 
@@ -1201,19 +1203,21 @@ model LedgerEntry {
 // ─────────────────────────────────────────────────────────────
 
 model HsnCode {
-  id          String   @id @default(cuid())
-  code        String   @unique
-  description String
-  gstRate     Decimal  @db.Decimal(5, 2)
-  cgstRate    Decimal  @db.Decimal(5, 2)
-  sgstRate    Decimal  @db.Decimal(5, 2)
-  igstRate    Decimal  @db.Decimal(5, 2)
-  cessRate    Decimal  @default(0) @db.Decimal(5, 2)
-  isActive    Boolean  @default(true)
-  createdAt   DateTime @default(now())
+  id             String   @id @default(cuid())
+  organizationId String?
+  code           String   @unique
+  description    String
+  gstRate        Decimal  @db.Decimal(5, 2)
+  cgstRate       Decimal  @db.Decimal(5, 2)
+  sgstRate       Decimal  @db.Decimal(5, 2)
+  igstRate       Decimal  @db.Decimal(5, 2)
+  cessRate       Decimal  @default(0) @db.Decimal(5, 2)
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
 
   products Product[]
 
+  @@index([organizationId])
   @@map("hsn_codes")
 }
 

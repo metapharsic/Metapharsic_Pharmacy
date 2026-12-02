@@ -381,8 +381,8 @@ export async function listSaleReturns(
 
   if (targetBranch) {
     where.sale = { branchId: targetBranch }
-  } else if (!actor.isSuperAdmin && actor.organizationId) {
-    where.sale = { branch: { organizationId: actor.organizationId } }
+  } else if (!actor.isSuperAdmin) {
+    where.sale = { branch: { organizationId: actor.organizationId || '__NO_ACCESS__' } }
   }
 
   if (status) {
@@ -448,8 +448,8 @@ export async function listCreditNotes(
 
   const where: Prisma.CreditNoteWhereInput = {}
 
-  if (!actor.isSuperAdmin && actor.organizationId) {
-    where.saleReturn = { sale: { branch: { organizationId: actor.organizationId } } }
+  if (!actor.isSuperAdmin) {
+    where.saleReturn = { sale: { branch: { organizationId: actor.organizationId || '__NO_ACCESS__' } } }
   }
 
   if (status) {

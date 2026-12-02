@@ -19,14 +19,19 @@ const createHsnSchema = z.object({
 // GET /api/hsn-codes?search=&isActive=
 export async function GET(req: NextRequest) {
   try {
-    await requirePermission(PERMISSIONS.PRODUCTS_READ)
+    const user = await requirePermission(PERMISSIONS.PRODUCTS_READ)
 
     const searchParams = req.nextUrl.searchParams
     const search = searchParams.get('search') || undefined
     const isActiveParam = searchParams.get('isActive')
     const isActive = isActiveParam === 'true' ? true : isActiveParam === 'false' ? false : undefined
 
-    const data = await listHsnCodesDetailed({ search, isActive })
+    const data = await listHsnCodesDetailed({
+      search,
+      isActive,
+      organizationId: user.isSuperAdmin ? undefined : (user.organizationId || '__NO_ACCESS__'),
+      isSuperAdmin: user.isSuperAdmin,
+    })
     return NextResponse.json({ success: true, data })
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unknown error'
@@ -38,12 +43,15 @@ export async function GET(req: NextRequest) {
 // POST /api/hsn-codes
 export async function POST(req: NextRequest) {
   try {
-    await requirePermission(PERMISSIONS.SETTINGS_MANAGE)
+    const user = await requirePermission(PERMISSIONS.SETTINGS_MANAGE)
 
     const body: unknown = await req.json()
     const data = createHsnSchema.parse(body)
 
-    const hsn = await createHsnCode(data)
+    const hsn = await createHsnCode({
+      ...data,
+      organizationId: user.organizationId ?? undefined,
+    })
     return NextResponse.json({ success: true, data: hsn }, { status: 201 })
   } catch (err) {
     if (err instanceof z.ZodError) {

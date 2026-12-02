@@ -41,9 +41,17 @@ export const getSession = cache(async (): Promise<Session | null> => {
 
   const user = await prisma.user.findUnique({
     where: { id: session.user.id },
-    select: { id: true, isActive: true, isSuperAdmin: true, organizationId: true },
+    select: { id: true, isActive: true, isSuperAdmin: true, organizationId: true, branchId: true },
   })
   if (!user || !user.isActive) return null
+
+  session.user.isSuperAdmin = Boolean(user.isSuperAdmin)
+  if (user.organizationId !== undefined) {
+    session.user.organizationId = user.organizationId
+  }
+  if (user.branchId !== undefined) {
+    session.user.branchId = user.branchId
+  }
 
   return session
 })

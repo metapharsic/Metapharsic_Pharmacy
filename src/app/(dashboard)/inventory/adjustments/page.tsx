@@ -3,19 +3,26 @@ import type { Metadata } from 'next'
 import type { AdjustmentRow } from '@/components/inventory/adjustments-table'
 import { AdjustmentsView } from '@/components/inventory/adjustments-view'
 import { can, getSession } from '@/lib/auth/auth-helpers'
+import { getTenantContext } from '@/lib/auth/tenant-context'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { getAdjustments } from '@/lib/inventory/inventory-service'
 
 export const metadata: Metadata = { title: 'Stock Adjustments' }
 
 export default async function StockAdjustmentsPage() {
-  const [canRead, canAdjust, canApprove, session] = await Promise.all([
+  const [canRead, canAdjust, canApprove, session, tenant] = await Promise.all([
     can(PERMISSIONS.INVENTORY_READ),
     can(PERMISSIONS.INVENTORY_ADJUST),
     can(PERMISSIONS.INVENTORY_APPROVE_ADJUSTMENT),
     getSession(),
+    getTenantContext(),
   ])
-  const defaultBranchId = session?.user?.branchId ?? null
+  const defaultBranchId = tenant?.organizationId
+    ? (tenant.branchId ?? tenant.orgBranchIds[0] ?? '__no_such_branch__')
+    : (session?.user?.branchId ?? undefined)
+  const orgFilter = session?.user?.isSuperAdmin
+    ? undefined
+    : (tenant?.organizationId || session?.user?.organizationId || '__NO_ACCESS__')
 
   if (!canRead) {
     return (
@@ -36,7 +43,8 @@ export default async function StockAdjustmentsPage() {
   const firstPage = await getAdjustments({
     page: 1,
     limit: 20,
-    branchId: defaultBranchId ?? undefined,
+    branchId: defaultBranchId,
+    organizationId: orgFilter,
   })
 
   const safeIso = (d: unknown): string | null => {

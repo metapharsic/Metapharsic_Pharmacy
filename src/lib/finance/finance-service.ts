@@ -3,6 +3,7 @@ import { LedgerEntryType, Prisma } from '@prisma/client'
 
 import prisma from '@/lib/db/prisma'
 import { ensureDefaultLedgers } from '@/lib/finance/coa-seed'
+import { isLegacyOrganization } from '@/lib/organization/legacy-check'
 import { assertBranchAccess, type AuthUser } from '@/lib/inventory/branch-access'
 import type {
   CreateLedgerEntryInput,
@@ -176,7 +177,10 @@ export async function getFinanceSummary(
   }
 }
 
-export async function listLedgers(params: Partial<LedgerListQuery> = {}): Promise<{
+export async function listLedgers(
+  params: Partial<LedgerListQuery> = {},
+  actor?: AuthUser
+): Promise<{
   data: (Ledger & {
     parent: { id: string; code: string; name: string } | null
     _count: { entries: number }
@@ -184,8 +188,23 @@ export async function listLedgers(params: Partial<LedgerListQuery> = {}): Promis
   pagination: { page: number; limit: number; total: number; pages: number }
 }> {
   const query = ledgerListQuerySchema.parse(params)
-  await ensureDefaultLedgers()
+
+  let orgFilter: PrismaTypes.LedgerWhereInput = {}
+  if (!actor?.isSuperAdmin) {
+    const orgId = actor?.organizationId || '__NO_ACCESS__'
+    const legacy = await isLegacyOrganization(orgId)
+    if (legacy) {
+      await ensureDefaultLedgers()
+      orgFilter = { OR: [{ organizationId: null }, { organizationId: orgId }] }
+    } else {
+      orgFilter = { organizationId: orgId }
+    }
+  } else {
+    await ensureDefaultLedgers()
+  }
+
   const where: PrismaTypes.LedgerWhereInput = {
+    ...orgFilter,
     ...(query.type ? { type: query.type } : {}),
     ...(query.search
       ? {
@@ -223,7 +242,7 @@ export async function listLedgers(params: Partial<LedgerListQuery> = {}): Promis
   }
 }
 
-export async function getLedgerById(id: string) {
+export async function getLedgerById(id: string, actor?: AuthUser) {
   const ledger = await prisma.ledger.findUnique({
     where: { id },
     include: {
@@ -237,6 +256,15 @@ export async function getLedgerById(id: string) {
     },
   })
   if (!ledger) throw new Error('Not Found: ledger')
+  if (actor && !actor.isSuperAdmin) {
+    const orgId = actor.organizationId || '__NO_ACCESS__'
+    if (ledger.organizationId && ledger.organizationId !== orgId) {
+      throw new Error('Not Found: ledger')
+    }
+    if (!ledger.organizationId && !(await isLegacyOrganization(orgId))) {
+      throw new Error('Not Found: ledger')
+    }
+  }
   return ledger
 }
 
@@ -258,6 +286,7 @@ export async function createLedger(data: CreateLedgerInput, actor: AuthUser): Pr
         type: data.type,
         parentId: data.parentId ?? null,
         balance: openingBalance,
+        organizationId: actor.organizationId ?? null,
       },
     })
 

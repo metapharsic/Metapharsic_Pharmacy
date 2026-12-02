@@ -6,8 +6,8 @@ import { getLedgerById } from '@/lib/finance/finance-service'
 
 export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
   try {
-    await requirePermission(PERMISSIONS.FINANCE_READ)
-    const ledger = await getLedgerById(params.id)
+    const user = await requirePermission(PERMISSIONS.FINANCE_READ)
+    const ledger = await getLedgerById(params.id, user)
     return NextResponse.json({ success: true, data: ledger })
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Unknown error'
