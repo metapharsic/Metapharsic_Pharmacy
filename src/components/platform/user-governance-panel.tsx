@@ -1832,10 +1832,11 @@ export function UserGovernancePanel() {
                   onCheckedChange={(v) => setEditUserForm((p) => ({ ...p, isSuperAdmin: v }))}
                 />
               </div>
-              <div className="flex items-center justify-between gap-2">
-                <Label className="text-xs">MFA</Label>
+              <div className="flex items-center justify-between gap-2 opacity-50" title="2FA is temporarily bypassed globally">
+                <Label className="text-xs">MFA (Bypassed)</Label>
                 <Switch
-                  checked={editUserForm.mfaEnabled}
+                  disabled
+                  checked={false}
                   onCheckedChange={(v) => setEditUserForm((p) => ({ ...p, mfaEnabled: v }))}
                 />
               </div>

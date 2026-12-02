@@ -165,19 +165,8 @@ export const authOptions: NextAuthOptions = {
           throw new Error(`Account temporarily locked by IAM security rules. Try again in ${remMinutes} minute(s).`)
         }
 
-        // Two-Factor Authentication (MFA) Check if enabled for this user
-        if (user.mfaEnabled) {
-          const mfaCode = (credentials as any)?.mfaCode ? String((credentials as any).mfaCode).trim() : ''
-          if (!mfaCode) {
-            throw new Error('Two-factor authentication code required')
-          }
-          if (user.totpSecret) {
-            const isMfaValid = verifyTotp(mfaCode, user.totpSecret)
-            if (!isMfaValid) {
-              throw new Error('Invalid two-factor authentication code')
-            }
-          }
-        }
+        // Two-Factor Authentication (MFA) temporarily bypassed for chemist admins and staff
+        // if (user.mfaEnabled) { ... }
 
         // Reset failed login count and update last login
         await prisma.user.update({
