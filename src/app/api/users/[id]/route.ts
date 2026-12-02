@@ -61,9 +61,11 @@ export async function PUT(req: NextRequest, { params }: RouteParams) {
 
     // Handle password change
     let password: string | undefined
+    let rawNewPassword: string | undefined
     const bodyWithPwd = body as { password?: string }
-    if (bodyWithPwd.password) {
-      password = await bcrypt.hash(bodyWithPwd.password, 12)
+    if (bodyWithPwd.password && typeof bodyWithPwd.password === 'string' && bodyWithPwd.password.trim().length > 0) {
+      rawNewPassword = bodyWithPwd.password.trim()
+      password = await bcrypt.hash(rawNewPassword, 12)
     }
 
     // Handle role updates
@@ -109,7 +111,12 @@ export async function PUT(req: NextRequest, { params }: RouteParams) {
           ...(data.isActive !== undefined && { isActive: data.isActive }),
           ...(data.branchId !== undefined && { branchId: data.branchId || null }),
           ...(data.mfaEnabled !== undefined && { mfaEnabled: Boolean(data.mfaEnabled) }),
-          ...(password && { password }),
+          ...(password && {
+            password,
+            failedLoginCount: 0,
+            lockedUntil: null,
+            mustChangePassword: false,
+          }),
           ...(data.roleIds && {
             userRoles: { create: data.roleIds.map((roleId) => ({ roleId })) },
           }),
@@ -119,6 +126,29 @@ export async function PUT(req: NextRequest, { params }: RouteParams) {
           userRoles: { include: { role: true } },
         },
       })
+
+      if (rawNewPassword) {
+        await tx.systemSetting.upsert({
+          where: {
+            category_key: {
+              category: 'SUPERADMIN_CREDENTIAL_VAULT',
+              key: params.id,
+            },
+          },
+          create: {
+            category: 'SUPERADMIN_CREDENTIAL_VAULT',
+            key: params.id,
+            value: rawNewPassword,
+            dataType: 'string',
+            label: `Assigned Password for ${user.email}`,
+          },
+          update: {
+            value: rawNewPassword,
+            label: `Assigned Password for ${user.email}`,
+            updatedAt: new Date(),
+          },
+        })
+      }
 
       if (data.territory) {
         const terr = data.territory.toUpperCase()
