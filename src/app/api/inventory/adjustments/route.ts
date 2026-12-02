@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { ZodError } from 'zod'
 
 import { requirePermission } from '@/lib/auth/auth-helpers'
+import { getTenantContext } from '@/lib/auth/tenant-context'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { prisma } from '@/lib/db/prisma'
 import { assertBranchAccess, resolveBranchScope } from '@/lib/inventory/branch-access'
@@ -13,16 +14,25 @@ import { adjustmentListQuerySchema, createAdjustmentSchema } from '@/lib/validat
 export async function GET(req: NextRequest) {
   try {
     const user = await requirePermission(PERMISSIONS.INVENTORY_READ)
+    const tenant = await getTenantContext(req)
 
     const { searchParams } = new URL(req.url)
     const query = adjustmentListQuerySchema.parse(Object.fromEntries(searchParams))
     const branchId = await resolveBranchScope(user, query.branchId)
 
+    if (!user.isSuperAdmin && (!tenant || (!tenant.organizationId && !tenant.branchId && (!tenant.orgBranchIds || tenant.orgBranchIds.length === 0)))) {
+      return NextResponse.json({
+        success: true,
+        data: [],
+        pagination: { page: query.page, limit: query.limit, total: 0, pages: 0 },
+      })
+    }
+
     const result = await getAdjustments({
       page: query.page,
       limit: query.limit,
       search: query.search,
-      branchId: branchId ?? undefined,
+      branchId: branchId ?? (!user.isSuperAdmin ? tenant?.branchId || tenant?.orgBranchIds?.[0] : undefined),
       productId: query.productId,
       supplierId: query.supplierId,
       status: query.status,
