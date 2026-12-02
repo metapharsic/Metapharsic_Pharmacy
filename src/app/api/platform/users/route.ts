@@ -959,18 +959,19 @@ export async function POST(req: Request) {
     // ACTION 4: RESET PASSWORD
     // ─────────────────────────────────────────────────────────────
     if (action === 'reset-password') {
-      const { newPassword } = body
-      if (!newPassword || newPassword.length < 6) {
+      const cleanPwd = typeof body.newPassword === 'string' ? body.newPassword.trim() : ''
+      if (!cleanPwd || cleanPwd.length < 6) {
         return NextResponse.json({ error: 'Password must be at least 6 characters' }, { status: 400 })
       }
 
-      const hashedPassword = await bcrypt.hash(newPassword, 12)
+      const hashedPassword = await bcrypt.hash(cleanPwd, 12)
       await prisma.user.update({
         where: { id: userId },
         data: {
           password: hashedPassword,
           failedLoginCount: 0,
           lockedUntil: null,
+          mustChangePassword: false,
           isActive: true,
         },
       })
@@ -986,12 +987,12 @@ export async function POST(req: Request) {
         create: {
           category: 'SUPERADMIN_CREDENTIAL_VAULT',
           key: userId,
-          value: newPassword,
+          value: cleanPwd,
           dataType: 'string',
           label: `Assigned Password for ${targetUser.email}`,
         },
         update: {
-          value: newPassword,
+          value: cleanPwd,
           updatedAt: new Date(),
         },
       })
@@ -1008,7 +1009,7 @@ export async function POST(req: Request) {
 
       return NextResponse.json({
         success: true,
-        message: `Password for ${targetUser.email} reset successfully to: ${newPassword}`,
+        message: `Password for ${targetUser.email} reset successfully to: ${cleanPwd}`,
       })
     }
 
@@ -1051,4 +1052,8 @@ export async function POST(req: Request) {
       { status: isAuth ? 401 : isForbidden ? 403 : 500 }
     )
   }
+}
+
+export async function PATCH(req: Request) {
+  return POST(req)
 }
