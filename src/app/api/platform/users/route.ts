@@ -1039,6 +1039,58 @@ export async function POST(req: Request) {
       })
     }
 
+    // ─────────────────────────────────────────────────────────────
+    // ACTION 6: PERMANENTLY DELETE USER
+    // ─────────────────────────────────────────────────────────────
+    if (action === 'delete-user') {
+      if (userId === adminUser.id) {
+        return NextResponse.json({ error: 'You cannot delete your own active SuperAdmin account.' }, { status: 400 })
+      }
+      if (targetUser.isSuperAdmin) {
+        return NextResponse.json({ error: 'SuperAdmin accounts cannot be permanently deleted. Revoke SuperAdmin privilege first.' }, { status: 403 })
+      }
+
+      await prisma.$transaction(async (tx) => {
+        await tx.userRole.deleteMany({ where: { userId } })
+        await tx.userSession.deleteMany({ where: { userId } }).catch(() => {})
+        await tx.systemSetting.deleteMany({
+          where: {
+            category: { in: ['USER_GOVERNANCE', 'SUPERADMIN_CREDENTIAL_VAULT'] },
+            key: userId,
+          },
+        })
+        await tx.auditLog.updateMany({
+          where: { userId },
+          data: { userId: null },
+        })
+        await tx.user.delete({ where: { id: userId } })
+      })
+
+      await prisma.auditLog.create({
+        data: {
+          user: { connect: { id: adminUser.id } },
+          action: 'USER_DELETED_COMPLETELY_BY_SUPERADMIN',
+          entity: 'User',
+          entityId: userId,
+          oldData: {
+            name: targetUser.name,
+            email: targetUser.email,
+            phone: targetUser.phone,
+            organizationId: targetUser.organizationId,
+          },
+          newData: {
+            deletedBy: adminUser.email,
+            deletedAt: new Date().toISOString(),
+          },
+        },
+      })
+
+      return NextResponse.json({
+        success: true,
+        message: `User ${targetUser.name} (${targetUser.email}) has been permanently deleted.`,
+      })
+    }
+
     return NextResponse.json({ error: 'Invalid action' }, { status: 400 })
   } catch (error: any) {
     const isAuth = error?.message === 'Unauthorized'

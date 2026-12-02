@@ -31,6 +31,7 @@ import {
   EyeOff,
   Pencil,
   Rocket,
+  Trash2,
 } from 'lucide-react'
 import { toast } from 'sonner'
 
@@ -106,6 +107,41 @@ export function UserGovernancePanel() {
 
   // Organizations list for personnel assignment
   const [orgList, setOrgList] = useState<Array<{ id: string; name: string; code: string; country?: string }>>([])
+
+  // Delete User Permanently Dialog State
+  const [deleteUserOpen, setDeleteUserOpen] = useState(false)
+  const [deletingUser, setDeletingUser] = useState(false)
+  const [deleteTargetUser, setDeleteTargetUser] = useState<UserItem | null>(null)
+
+  const handleOpenDeleteUser = (user: UserItem) => {
+    setDeleteTargetUser(user)
+    setDeleteUserOpen(true)
+  }
+
+  const handleConfirmDeleteUser = async () => {
+    if (!deleteTargetUser) return
+    setDeletingUser(true)
+    try {
+      const res = await fetch('/api/platform/users', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'delete-user', userId: deleteTargetUser.id }),
+      })
+      const data = await res.json()
+      if (res.ok && data.success) {
+        toast.success(data.message || 'User permanently deleted.')
+        setDeleteUserOpen(false)
+        setDeleteTargetUser(null)
+        await fetchUsers().catch(() => {})
+      } else {
+        toast.error(data.error || 'Failed to delete user')
+      }
+    } catch {
+      toast.error('Network error while deleting user')
+    } finally {
+      setDeletingUser(false)
+    }
+  }
 
   // Edit / Modify / Append Onboarded User Dialog State
   const [editUserOpen, setEditUserOpen] = useState(false)
@@ -1031,6 +1067,18 @@ export function UserGovernancePanel() {
                             >
                               {u.isActive ? <UserX className="h-3.5 w-3.5" /> : <UserCheck className="h-3.5 w-3.5 text-emerald-600" />}
                             </Button>
+
+                            {/* Permanently Delete User */}
+                            <Button
+                              onClick={() => handleOpenDeleteUser(u)}
+                              disabled={isBusy || u.isSuperAdmin}
+                              variant="ghost"
+                              size="sm"
+                              className="h-7 text-[11px] text-rose-600 hover:text-rose-700 hover:bg-rose-50 dark:hover:bg-rose-950/40"
+                              title="Permanently Delete User"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </Button>
                           </div>
                         </td>
                       </tr>
@@ -1860,6 +1908,48 @@ export function UserGovernancePanel() {
                 <>
                   <CheckCircle2 className="h-3.5 w-3.5" />
                   <span>Save Changes</span>
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ─── SUPERADMIN PERMANENTLY DELETE USER DIALOG ─── */}
+      <Dialog open={deleteUserOpen} onOpenChange={setDeleteUserOpen}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-rose-600">
+              <Trash2 className="h-4 w-4" />
+              <span>Permanently Delete User</span>
+            </DialogTitle>
+            <DialogDescription>
+              Are you sure you want to permanently delete{' '}
+              <strong className="text-foreground">{deleteTargetUser?.name}</strong> (
+              <strong className="text-foreground">{deleteTargetUser?.email}</strong>)?
+              This removes their account, roles, sessions, and Credential Vault entry and cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" size="sm" onClick={() => setDeleteUserOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={deletingUser}
+              onClick={handleConfirmDeleteUser}
+              className="bg-rose-600 hover:bg-rose-500 text-white font-semibold gap-1.5"
+            >
+              {deletingUser ? (
+                <>
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                  <span>Deleting...</span>
+                </>
+              ) : (
+                <>
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Delete Permanently</span>
                 </>
               )}
             </Button>
