@@ -82,9 +82,33 @@ export async function GET() {
       const gov = governanceMap.get(u.id)
 
       // Fallback default territories based on user status
+      const currencyToTerr: Record<string, string> = {
+        SAR: 'SA',
+        OMR: 'OM',
+        BHD: 'BH',
+        QAR: 'QA',
+        MVR: 'MV',
+        INR: 'IN',
+      }
+      const countryToTerr: Record<string, string> = {
+        'Saudi Arabia': 'SA',
+        Oman: 'OM',
+        'Sultanate of Oman': 'OM',
+        Bahrain: 'BH',
+        'Kingdom of Bahrain': 'BH',
+        Qatar: 'QA',
+        'State of Qatar': 'QA',
+        Maldives: 'MV',
+        'Republic of Maldives': 'MV',
+        India: 'IN',
+      }
+      const inferredTerr =
+        (u.organization?.currency && currencyToTerr[u.organization.currency]) ||
+        (u.organization?.country && countryToTerr[u.organization.country]) ||
+        'IN'
       const defaultTerritories = u.isSuperAdmin
         ? ['SA', 'OM', 'BH', 'QA', 'MV', 'IN']
-        : [u.organization?.currency === 'SAR' ? 'SA' : u.organization?.country === 'Saudi Arabia' ? 'SA' : 'IN']
+        : [inferredTerr]
 
       const assignedPassword = credentialMap.get(u.id) || 'Stored securely in database'
 
@@ -460,6 +484,235 @@ export async function POST(req: Request) {
     })
     if (!targetUser) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 })
+    }
+
+    // ─────────────────────────────────────────────────────────────
+    // ACTION 0: MODIFY / EDIT / UPDATE / APPEND ONBOARDED USER
+    // ─────────────────────────────────────────────────────────────
+    if (action === 'update-user') {
+      const {
+        name,
+        email,
+        phone,
+        organizationId,
+        branchId,
+        isActive,
+        isSuperAdmin,
+        mfaEnabled,
+        mustChangePassword,
+        roleNames,
+        appendRoles,
+        territories,
+        assignedPrivateNode,
+        ipRestrictionEnabled,
+        newPassword,
+      } = body
+
+      const updateData: any = {}
+
+      if (typeof name === 'string' && name.trim().length > 0) {
+        updateData.name = name.trim()
+      }
+
+      if (typeof email === 'string' && email.trim().length > 0) {
+        const cleanEmail = email.trim().toLowerCase()
+        if (cleanEmail !== targetUser.email.toLowerCase()) {
+          const emailTaken = await prisma.user.findFirst({
+            where: {
+              email: { equals: cleanEmail, mode: 'insensitive' },
+              id: { not: userId },
+            },
+          })
+          if (emailTaken) {
+            return NextResponse.json(
+              { error: `Email "${cleanEmail}" is already assigned to another user.` },
+              { status: 409 }
+            )
+          }
+          updateData.email = cleanEmail
+        }
+      }
+
+      if (phone !== undefined) {
+        const cleanPhone = typeof phone === 'string' ? phone.trim() : ''
+        updateData.phone = cleanPhone.length > 0 ? cleanPhone : null
+      }
+
+      if (organizationId !== undefined) {
+        if (organizationId === null || organizationId === '' || organizationId === 'NONE') {
+          updateData.organizationId = null
+          updateData.branchId = null
+        } else {
+          const org = await prisma.organization.findUnique({
+            where: { id: organizationId },
+            include: { branches: { orderBy: { isHeadOffice: 'desc' } } },
+          })
+          if (!org) {
+            return NextResponse.json({ error: 'Selected organization not found' }, { status: 404 })
+          }
+          updateData.organizationId = org.id
+          if (branchId && branchId !== 'NONE') {
+            const validBranch = org.branches.find((b) => b.id === branchId)
+            updateData.branchId = validBranch ? validBranch.id : org.branches[0]?.id || null
+          } else if (branchId === 'NONE') {
+            updateData.branchId = null
+          } else {
+            updateData.branchId = org.branches[0]?.id || null
+          }
+        }
+      } else if (branchId !== undefined) {
+        updateData.branchId = branchId === 'NONE' || branchId === '' ? null : branchId
+      }
+
+      if (typeof isActive === 'boolean') {
+        updateData.isActive = isActive
+      }
+      if (typeof mfaEnabled === 'boolean') {
+        updateData.mfaEnabled = mfaEnabled
+      }
+      if (typeof mustChangePassword === 'boolean') {
+        updateData.mustChangePassword = mustChangePassword
+      }
+
+      // Handle Role updates (replace or append)
+      let finalRoleNames: string[] | null = null
+      if (Array.isArray(roleNames) && roleNames.length > 0) {
+        finalRoleNames = Array.from(new Set(roleNames.map(String)))
+      } else if (Array.isArray(appendRoles) && appendRoles.length > 0) {
+        const existingRoleNames = targetUser.userRoles.map((ur) => ur.role.name)
+        finalRoleNames = Array.from(new Set([...existingRoleNames, ...appendRoles.map(String)]))
+      }
+
+      if (finalRoleNames) {
+        const dbRoles = await prisma.role.findMany({
+          where: { name: { in: finalRoleNames } },
+        })
+        if (dbRoles.length > 0) {
+          await prisma.userRole.deleteMany({ where: { userId } })
+          await prisma.userRole.createMany({
+            data: dbRoles.map((r) => ({ userId, roleId: r.id })),
+          })
+          if (isSuperAdmin === undefined) {
+            updateData.isSuperAdmin = finalRoleNames.includes('super_admin')
+          }
+        }
+      }
+
+      if (typeof isSuperAdmin === 'boolean') {
+        updateData.isSuperAdmin = isSuperAdmin
+      }
+
+      // Optional inline password update + Credential Vault sync
+      if (typeof newPassword === 'string' && newPassword.trim().length > 0) {
+        if (newPassword.trim().length < 6) {
+          return NextResponse.json({ error: 'Password must be at least 6 characters' }, { status: 400 })
+        }
+        const rawPwd = newPassword.trim()
+        updateData.password = await bcrypt.hash(rawPwd, 12)
+        updateData.failedLoginCount = 0
+        updateData.lockedUntil = null
+        updateData.isActive = typeof isActive === 'boolean' ? isActive : true
+
+        await prisma.systemSetting.upsert({
+          where: {
+            category_key: {
+              category: 'SUPERADMIN_CREDENTIAL_VAULT',
+              key: userId,
+            },
+          },
+          create: {
+            category: 'SUPERADMIN_CREDENTIAL_VAULT',
+            key: userId,
+            value: rawPwd,
+            dataType: 'string',
+            label: `Assigned Password for ${updateData.email || targetUser.email}`,
+          },
+          update: {
+            value: rawPwd,
+            label: `Assigned Password for ${updateData.email || targetUser.email}`,
+            updatedAt: new Date(),
+          },
+        })
+      }
+
+      const updatedUser = await prisma.user.update({
+        where: { id: userId },
+        data: updateData,
+        include: {
+          organization: { select: { id: true, name: true, code: true } },
+          branch: { select: { id: true, name: true } },
+          userRoles: { include: { role: { select: { name: true, displayName: true } } } },
+        },
+      })
+
+      // Update USER_GOVERNANCE if territories/node/ipRestriction provided
+      if (territories !== undefined || assignedPrivateNode !== undefined || ipRestrictionEnabled !== undefined) {
+        const existingGov = await prisma.systemSetting.findUnique({
+          where: { category_key: { category: 'USER_GOVERNANCE', key: userId } },
+        })
+        let parsedGov: any = {}
+        try {
+          parsedGov = existingGov?.value ? JSON.parse(existingGov.value) : {}
+        } catch {}
+
+        const govPayload = {
+          ...parsedGov,
+          territories: Array.isArray(territories) && territories.length > 0 ? territories : parsedGov.territories || ['SA'],
+          assignedPrivateNode: assignedPrivateNode || parsedGov.assignedPrivateNode || 'SA',
+          ipRestrictionEnabled: ipRestrictionEnabled !== undefined ? Boolean(ipRestrictionEnabled) : Boolean(parsedGov.ipRestrictionEnabled),
+          updatedBy: adminUser.email,
+          updatedAt: new Date().toISOString(),
+        }
+
+        await prisma.systemSetting.upsert({
+          where: { category_key: { category: 'USER_GOVERNANCE', key: userId } },
+          create: {
+            category: 'USER_GOVERNANCE',
+            key: userId,
+            value: JSON.stringify(govPayload),
+            dataType: 'json',
+            label: `Governance Policy for User ${updatedUser.email}`,
+          },
+          update: {
+            value: JSON.stringify(govPayload),
+            updatedAt: new Date(),
+          },
+        })
+      }
+
+      await prisma.auditLog.create({
+        data: {
+          userId: adminUser.id,
+          action: 'USER_UPDATED_BY_SUPERADMIN',
+          entity: 'User',
+          entityId: userId,
+          previousData: {
+            name: targetUser.name,
+            email: targetUser.email,
+            phone: targetUser.phone,
+            organizationId: targetUser.organizationId,
+            branchId: targetUser.branchId,
+            isActive: targetUser.isActive,
+          },
+          newData: {
+            name: updatedUser.name,
+            email: updatedUser.email,
+            phone: updatedUser.phone,
+            organizationId: updatedUser.organizationId,
+            branchId: updatedUser.branchId,
+            isActive: updatedUser.isActive,
+            passwordChanged: Boolean(newPassword && newPassword.trim().length > 0),
+            roles: updatedUser.userRoles.map((ur) => ur.role.name),
+            adminEmail: adminUser.email,
+          },
+        },
+      })
+
+      return NextResponse.json({
+        success: true,
+        message: `User ${updatedUser.name} (${updatedUser.email}) updated successfully.`,
+        user: updatedUser,
+      })
     }
 
     // ─────────────────────────────────────────────────────────────

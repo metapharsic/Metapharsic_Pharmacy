@@ -29,6 +29,7 @@ import {
   Copy,
   Eye,
   EyeOff,
+  Pencil,
   Rocket,
 } from 'lucide-react'
 import { toast } from 'sonner'
@@ -105,6 +106,24 @@ export function UserGovernancePanel() {
 
   // Organizations list for personnel assignment
   const [orgList, setOrgList] = useState<Array<{ id: string; name: string; code: string; country?: string }>>([])
+
+  // Edit / Modify / Append Onboarded User Dialog State
+  const [editUserOpen, setEditUserOpen] = useState(false)
+  const [savingEditUser, setSavingEditUser] = useState(false)
+  const [editingTargetUser, setEditingTargetUser] = useState<UserItem | null>(null)
+  const [editUserForm, setEditUserForm] = useState({
+    name: '',
+    email: '',
+    phone: '',
+    organizationId: 'NONE',
+    isActive: true,
+    isSuperAdmin: false,
+    mfaEnabled: false,
+    mustChangePassword: false,
+    roles: [] as string[],
+    newPassword: '',
+    showNewPassword: false,
+  })
 
   // Create Sovereign Staff Dialog State
   const [createUserOpen, setCreateUserOpen] = useState(false)
@@ -283,6 +302,87 @@ export function UserGovernancePanel() {
       toast.error('Network Error', { description: err.message })
     } finally {
       setProvisioningMain(false)
+    }
+  }
+
+  const handleOpenEditUser = (user: UserItem) => {
+    setEditingTargetUser(user)
+    setEditUserForm({
+      name: user.name || '',
+      email: user.email || '',
+      phone: user.phone || '',
+      organizationId: user.organization?.id || 'NONE',
+      isActive: user.isActive,
+      isSuperAdmin: user.isSuperAdmin,
+      mfaEnabled: user.mfaEnabled,
+      mustChangePassword: user.mustChangePassword,
+      roles: user.roles.map((r) => r.name),
+      newPassword: '',
+      showNewPassword: false,
+    })
+    setEditUserOpen(true)
+  }
+
+  const handleToggleEditRole = (roleName: string) => {
+    setEditUserForm((prev) => {
+      const exists = prev.roles.includes(roleName)
+      const nextRoles = exists
+        ? prev.roles.filter((r) => r !== roleName)
+        : [...prev.roles, roleName]
+      return {
+        ...prev,
+        roles: nextRoles,
+        isSuperAdmin: nextRoles.includes('super_admin') ? true : prev.isSuperAdmin,
+      }
+    })
+  }
+
+  const handleSaveEditUser = async () => {
+    if (!editingTargetUser) return
+    if (!editUserForm.name.trim() || !editUserForm.email.trim()) {
+      toast.error('Name and email address are required.')
+      return
+    }
+    if (editUserForm.newPassword.trim().length > 0 && editUserForm.newPassword.trim().length < 6) {
+      toast.error('New password must be at least 6 characters.')
+      return
+    }
+    setSavingEditUser(true)
+    try {
+      const res = await fetch('/api/platform/users', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'update-user',
+          userId: editingTargetUser.id,
+          name: editUserForm.name.trim(),
+          email: editUserForm.email.trim().toLowerCase(),
+          phone: editUserForm.phone.trim(),
+          organizationId: editUserForm.organizationId === 'NONE' ? null : editUserForm.organizationId,
+          isActive: editUserForm.isActive,
+          isSuperAdmin: editUserForm.isSuperAdmin,
+          mfaEnabled: editUserForm.mfaEnabled,
+          mustChangePassword: editUserForm.mustChangePassword,
+          roleNames: editUserForm.roles.length > 0 ? editUserForm.roles : undefined,
+          newPassword: editUserForm.newPassword.trim() || undefined,
+        }),
+      })
+      const data = await res.json()
+      if (data.success) {
+        if (editUserForm.newPassword.trim() && navigator.clipboard) {
+          await navigator.clipboard.writeText(editUserForm.newPassword.trim()).catch(() => {})
+        }
+        toast.success(data.message || 'User updated successfully.')
+        setEditUserOpen(false)
+        setEditingTargetUser(null)
+        await fetchUsers()
+      } else {
+        toast.error(data.error || 'Failed to update user')
+      }
+    } catch {
+      toast.error('Network error while updating user')
+    } finally {
+      setSavingEditUser(false)
     }
   }
 
@@ -853,6 +953,19 @@ export function UserGovernancePanel() {
                         {/* Superadmin Actions */}
                         <td className="py-3 px-3 text-right">
                           <div className="inline-flex items-center gap-1.5">
+                            {/* Edit / Modify / Append User Button */}
+                            <Button
+                              onClick={() => handleOpenEditUser(u)}
+                              disabled={isBusy}
+                              variant="outline"
+                              size="sm"
+                              className="h-7 text-[11px] border-indigo-500/40 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 gap-1 font-semibold"
+                              title="Modify, Edit, Update or Append User"
+                            >
+                              <Pencil className="h-3 w-3" />
+                              <span>Edit</span>
+                            </Button>
+
                             {/* Assign Roles & Sovereign Governance Button */}
                             <Button
                               onClick={() => handleOpenGovernanceDialog(u)}
@@ -1551,6 +1664,195 @@ export function UserGovernancePanel() {
                 <>
                   <Building2 className="h-3.5 w-3.5" />
                   <span>1-Click Provision Main Dispensary</span>
+                </>
+              )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ─── SUPERADMIN MODIFY / EDIT / APPEND ONBOARDED USER DIALOG ─── */}
+      <Dialog open={editUserOpen} onOpenChange={setEditUserOpen}>
+        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Pencil className="h-4 w-4 text-indigo-600" />
+              <span>Modify &amp; Update Onboarded User</span>
+            </DialogTitle>
+            <DialogDescription>
+              Edit profile details, reassign chemist shop, append or modify roles, and update login credentials for{' '}
+              <strong className="text-foreground">{editingTargetUser?.email}</strong>.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 py-2">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold">Full Name *</Label>
+                <Input
+                  value={editUserForm.name}
+                  onChange={(e) => setEditUserForm((p) => ({ ...p, name: e.target.value }))}
+                  placeholder="e.g. Mohammed Amjad"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold">Email Address (Login ID) *</Label>
+                <Input
+                  type="email"
+                  value={editUserForm.email}
+                  onChange={(e) => setEditUserForm((p) => ({ ...p, email: e.target.value }))}
+                  placeholder="user@pharmacy.com"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold">Mobile / Phone (Mobile Login)</Label>
+                <Input
+                  value={editUserForm.phone}
+                  onChange={(e) => setEditUserForm((p) => ({ ...p, phone: e.target.value }))}
+                  placeholder="+968 91234567"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold">Assigned Chemist Shop / Organization</Label>
+                <Select
+                  value={editUserForm.organizationId}
+                  onValueChange={(val) => setEditUserForm((p) => ({ ...p, organizationId: val }))}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder="Select organization" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="NONE">Platform / Unassigned</SelectItem>
+                    {orgList.map((org) => (
+                      <SelectItem key={org.id} value={org.id}>
+                        {org.name} ({org.code})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            {/* Roles Multi-Select (Modify / Append) */}
+            <div className="space-y-2 rounded-lg border p-3 bg-muted/20">
+              <Label className="text-xs font-semibold">Assigned Roles (Select to Modify or Append)</Label>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {AVAILABLE_ROLES.map((role) => {
+                  const checked = editUserForm.roles.includes(role.name)
+                  return (
+                    <label
+                      key={role.name}
+                      className={`flex items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs cursor-pointer transition-colors ${
+                        checked
+                          ? 'border-indigo-500 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 font-semibold'
+                          : 'border-border hover:bg-muted/50'
+                      }`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => handleToggleEditRole(role.name)}
+                        className="rounded border-slate-300"
+                      />
+                      <span className="truncate">{role.label}</span>
+                    </label>
+                  )
+                })}
+              </div>
+            </div>
+
+            {/* Security & Account Flags */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 rounded-lg border p-3">
+              <div className="flex items-center justify-between gap-2">
+                <Label className="text-xs">Active</Label>
+                <Switch
+                  checked={editUserForm.isActive}
+                  onCheckedChange={(v) => setEditUserForm((p) => ({ ...p, isActive: v }))}
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <Label className="text-xs">SuperAdmin</Label>
+                <Switch
+                  checked={editUserForm.isSuperAdmin}
+                  onCheckedChange={(v) => setEditUserForm((p) => ({ ...p, isSuperAdmin: v }))}
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <Label className="text-xs">MFA</Label>
+                <Switch
+                  checked={editUserForm.mfaEnabled}
+                  onCheckedChange={(v) => setEditUserForm((p) => ({ ...p, mfaEnabled: v }))}
+                />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <Label className="text-xs">Force Reset</Label>
+                <Switch
+                  checked={editUserForm.mustChangePassword}
+                  onCheckedChange={(v) => setEditUserForm((p) => ({ ...p, mustChangePassword: v }))}
+                />
+              </div>
+            </div>
+
+            {/* Optional Inline Credential Reset */}
+            <div className="space-y-1.5 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3">
+              <div className="flex items-center justify-between">
+                <Label className="text-xs font-semibold text-amber-800 dark:text-amber-300">
+                  Update Password (Optional — syncs with Credential Vault &amp; clears lockouts)
+                </Label>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-6 text-[11px] text-amber-700 dark:text-amber-300"
+                  onClick={() => {
+                    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$'
+                    let pwd = ''
+                    for (let i = 0; i < 12; i++) pwd += chars[Math.floor(Math.random() * chars.length)]
+                    setEditUserForm((p) => ({ ...p, newPassword: pwd, showNewPassword: true }))
+                  }}
+                >
+                  Generate Strong
+                </Button>
+              </div>
+              <div className="relative">
+                <Input
+                  type={editUserForm.showNewPassword ? 'text' : 'password'}
+                  value={editUserForm.newPassword}
+                  onChange={(e) => setEditUserForm((p) => ({ ...p, newPassword: e.target.value }))}
+                  placeholder="Leave blank to keep existing password"
+                  className="pr-10"
+                />
+                <button
+                  type="button"
+                  onClick={() => setEditUserForm((p) => ({ ...p, showNewPassword: !p.showNewPassword }))}
+                  className="absolute right-2.5 top-2.5 text-muted-foreground hover:text-foreground"
+                >
+                  {editUserForm.showNewPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button type="button" variant="outline" size="sm" onClick={() => setEditUserOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              disabled={savingEditUser}
+              onClick={handleSaveEditUser}
+              className="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold gap-1.5"
+            >
+              {savingEditUser ? (
+                <>
+                  <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                  <span>Saving...</span>
+                </>
+              ) : (
+                <>
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  <span>Save Changes</span>
                 </>
               )}
             </Button>

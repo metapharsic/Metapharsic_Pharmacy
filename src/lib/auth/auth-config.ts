@@ -61,12 +61,17 @@ export const authOptions: NextAuthOptions = {
 
         if (!user) {
           // Mobile convenience: allow logging in by username (e.g. 'amjad') or phone number
+          const digitsOnly = cleanIdentifier.replace(/[^0-9]/g, '')
+          const orConditions: any[] = [
+            { email: { startsWith: `${cleanIdentifier}@`, mode: 'insensitive' } },
+            { phone: { contains: cleanIdentifier } },
+          ]
+          if (digitsOnly.length >= 6) {
+            orConditions.push({ phone: { contains: digitsOnly } })
+          }
           user = await prisma.user.findFirst({
             where: {
-              OR: [
-                { email: { startsWith: `${cleanIdentifier}@`, mode: 'insensitive' } },
-                { phone: { contains: cleanIdentifier } },
-              ],
+              OR: orConditions,
             },
             orderBy: { createdAt: 'desc' },
             include: {
