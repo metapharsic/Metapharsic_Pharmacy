@@ -367,20 +367,27 @@ export function UserGovernancePanel() {
           newPassword: editUserForm.newPassword.trim() || undefined,
         }),
       })
-      const data = await res.json()
-      if (data.success) {
-        if (editUserForm.newPassword.trim() && navigator.clipboard) {
+      const rawText = await res.text()
+      let data: any = {}
+      try {
+        data = rawText ? JSON.parse(rawText) : {}
+      } catch {
+        toast.error(`Server error (${res.status}): ${rawText.slice(0, 120) || 'Invalid response'}`)
+        return
+      }
+      if (res.ok && data.success) {
+        if (editUserForm.newPassword.trim() && typeof navigator !== 'undefined' && navigator.clipboard) {
           await navigator.clipboard.writeText(editUserForm.newPassword.trim()).catch(() => {})
         }
         toast.success(data.message || 'User updated successfully.')
         setEditUserOpen(false)
         setEditingTargetUser(null)
-        await fetchUsers()
+        await fetchUsers().catch(() => {})
       } else {
-        toast.error(data.error || 'Failed to update user')
+        toast.error(data.error || `Failed to update user (HTTP ${res.status})`)
       }
-    } catch {
-      toast.error('Network error while updating user')
+    } catch (err: any) {
+      toast.error(err?.message ? `Update error: ${err.message}` : 'Network error while updating user')
     } finally {
       setSavingEditUser(false)
     }
