@@ -17,9 +17,9 @@ function statusFor(message: string) {
 
 export async function GET(req: NextRequest) {
   try {
-    await requirePermission(PERMISSIONS.FINANCE_READ)
+    const user = await requirePermission(PERMISSIONS.FINANCE_READ)
     const query = ledgerListQuerySchema.parse(Object.fromEntries(req.nextUrl.searchParams))
-    const result = await listLedgers(query)
+    const result = await listLedgers(query, user)
     return NextResponse.json({
       success: true,
       data: result.data,

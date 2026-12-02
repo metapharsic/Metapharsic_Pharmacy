@@ -93,7 +93,7 @@ export async function getFinanceSummary(
   const branchId = query.branchId ?? actor.branchId ?? undefined
   const saleDate = dateRangeWhere(query)
   const purchaseDate = dateRangeWhere(query)
-  const orgId = actor.organizationId || undefined
+  const orgId = actor.isSuperAdmin ? (actor.organizationId || undefined) : (actor.organizationId || '__NO_ACCESS__')
 
   const saleWhere: Prisma.SaleWhereInput = {
     ...(branchId
@@ -816,7 +816,7 @@ export async function getGstSummary(
   const query = gstReportQuerySchema.parse(params)
   if (query.branchId) await assertBranchAccess(actor, query.branchId)
   const branchId = query.branchId ?? actor.branchId ?? undefined
-  const orgId = actor.organizationId || undefined
+  const orgId = actor.isSuperAdmin ? (actor.organizationId || undefined) : (actor.organizationId || '__NO_ACCESS__')
 
   const where: PrismaTypes.GstTransactionWhereInput = {
     ...(branchId
