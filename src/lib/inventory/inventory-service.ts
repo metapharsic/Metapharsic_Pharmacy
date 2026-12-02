@@ -199,6 +199,7 @@ export async function getInventory(
     limit?: number
     search?: string
     branchId?: string
+    organizationId?: string
     productId?: string
     categoryId?: string
     status?: string
@@ -212,6 +213,7 @@ export async function getInventory(
     limit = 20,
     search,
     branchId,
+    organizationId,
     productId,
     categoryId,
     status,
@@ -534,6 +536,7 @@ export async function getMovements(
     limit?: number
     search?: string
     branchId?: string
+    organizationId?: string
     productId?: string
     categoryId?: string
     supplierId?: string
@@ -553,6 +556,7 @@ export async function getMovements(
     limit = 20,
     search,
     branchId,
+    organizationId,
     productId,
     categoryId,
     supplierId,
@@ -574,7 +578,7 @@ export async function getMovements(
     where.batchId = { in: supplierBatches.map((b) => b.id) }
   }
 
-  if (branchId || productId || search || rack || categoryId) {
+  if (branchId || organizationId || productId || search || rack || categoryId) {
     const productFilter: Prisma.ProductWhereInput = {}
     if (search) {
       productFilter.OR = [
@@ -595,6 +599,7 @@ export async function getMovements(
 
     where.inventory = {
       branchId: branchId ?? undefined,
+      branch: organizationId ? { organizationId } : undefined,
       productId: productId ?? undefined,
       product: Object.keys(productFilter).length > 0 ? productFilter : undefined,
     }
@@ -909,6 +914,7 @@ export async function getAdjustments(
     limit?: number
     search?: string
     branchId?: string
+    organizationId?: string
     productId?: string
     supplierId?: string
     status?: StockAdjustment['status']
