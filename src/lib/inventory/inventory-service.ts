@@ -213,7 +213,6 @@ export async function getInventory(
     limit = 20,
     search,
     branchId,
-    organizationId,
     productId,
     categoryId,
     status,
