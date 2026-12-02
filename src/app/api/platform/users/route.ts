@@ -682,11 +682,11 @@ export async function POST(req: Request) {
 
       await prisma.auditLog.create({
         data: {
-          userId: adminUser.id,
+          user: { connect: { id: adminUser.id } },
           action: 'USER_UPDATED_BY_SUPERADMIN',
           entity: 'User',
           entityId: userId,
-          previousData: {
+          oldData: {
             name: targetUser.name,
             email: targetUser.email,
             phone: targetUser.phone,
