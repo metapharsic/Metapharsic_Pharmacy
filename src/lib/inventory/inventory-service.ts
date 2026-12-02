@@ -927,8 +927,15 @@ export async function getAdjustments(
   const { page = 1, limit = 20, search, branchId, organizationId, productId, supplierId, status, adjustmentType } = params
 
   const where: Prisma.StockAdjustmentWhereInput = {}
-  if (branchId) where.branchId = branchId
-  if (organizationId) where.branch = { organizationId }
+  if (branchId) {
+    where.branchId = branchId
+  } else if (organizationId) {
+    const orgBranches = await prisma.branch.findMany({
+      where: { organizationId },
+      select: { id: true },
+    })
+    where.branchId = { in: orgBranches.map((b) => b.id) }
+  }
   if (productId) where.productId = productId
   if (status) where.status = status
   if (adjustmentType) where.adjustmentType = adjustmentType
