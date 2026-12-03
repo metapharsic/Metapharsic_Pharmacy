@@ -11,6 +11,8 @@ import { ROUTES } from '@/lib/constants/routes'
 import { getPrescriptionStats, listPrescriptions } from '@/lib/prescriptions/prescription-service'
 import { prescriptionQuerySchema } from '@/lib/validations/prescription'
 
+export const dynamic = 'force-dynamic'
+
 export const metadata: Metadata = { title: 'Prescription Management' }
 
 export default async function PrescriptionsPage() {

@@ -151,6 +151,17 @@ describe('Prescription Service', () => {
         pages: 1,
       })
     })
+
+    it('fails closed with empty results for branchless non-SuperAdmin without organization', async () => {
+      const result = await listPrescriptions(
+        { page: 1, limit: 10, sortBy: 'createdAt', sortOrder: 'desc' },
+        { id: 'user-branchless', branchId: null, organizationId: null, isSuperAdmin: false }
+      )
+
+      expect(result.data).toEqual([])
+      expect(result.pagination.total).toBe(0)
+      expect(prismaMock.prescription.findMany).not.toHaveBeenCalled()
+    })
   })
 
   describe('updatePrescription', () => {
@@ -262,6 +273,18 @@ describe('Prescription Service', () => {
         dispensed: 2,
         rejected: 1,
       })
+    })
+
+    it('returns zeroed stats for branchless non-SuperAdmin without organization', async () => {
+      const stats = await getPrescriptionStats(undefined, {
+        id: 'user-branchless',
+        branchId: null,
+        organizationId: null,
+        isSuperAdmin: false,
+      })
+
+      expect(stats).toEqual({ total: 0, pending: 0, approved: 0, dispensed: 0, rejected: 0 })
+      expect(prismaMock.prescription.count).not.toHaveBeenCalled()
     })
   })
 })

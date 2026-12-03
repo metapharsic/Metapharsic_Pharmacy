@@ -13,7 +13,74 @@ import type {
 export interface PrescriptionActor {
   id: string
   branchId: string | null
+  organizationId?: string | null
+  isSuperAdmin?: boolean
   permissions?: string[]
+}
+
+async function resolvePrescriptionScopeWhere(
+  actor?: PrescriptionActor,
+  requestedBranchId?: string
+): Promise<Prisma.PrescriptionWhereInput | null> {
+  if (!actor) {
+    return requestedBranchId ? { branchId: requestedBranchId } : null
+  }
+
+  let isSuperAdmin = Boolean(actor.isSuperAdmin)
+  let orgId = actor.organizationId ?? null
+  let actorBranchId = actor.branchId ?? null
+
+  if (!isSuperAdmin && !actorBranchId && !orgId && typeof prisma.user?.findUnique === 'function') {
+    const dbUser = await prisma.user.findUnique({
+      where: { id: actor.id },
+      select: { organizationId: true, isSuperAdmin: true, branchId: true },
+    })
+    if (dbUser) {
+      isSuperAdmin = Boolean(dbUser.isSuperAdmin)
+      orgId = dbUser.organizationId ?? null
+      actorBranchId = dbUser.branchId ?? null
+    }
+  }
+
+  if (isSuperAdmin) {
+    if (requestedBranchId) {
+      return { branchId: requestedBranchId }
+    }
+    if (orgId && typeof prisma.branch?.findMany === 'function') {
+      const orgBranches = await prisma.branch.findMany({
+        where: { organizationId: orgId },
+        select: { id: true },
+      })
+      const branchIds = orgBranches.map((b) => b.id)
+      return branchIds.length > 0 ? { branchId: { in: branchIds } } : null
+    }
+    return {}
+  }
+
+  const targetBranch = requestedBranchId ?? actorBranchId
+  if (targetBranch) {
+    await assertBranchAccess(actor, targetBranch)
+    return { branchId: targetBranch }
+  }
+
+  if (!orgId) {
+    return null
+  }
+
+  const orgBranches =
+    typeof prisma.branch?.findMany === 'function'
+      ? await prisma.branch.findMany({
+          where: { organizationId: orgId },
+          select: { id: true },
+        })
+      : []
+
+  const branchIds = orgBranches.map((b) => b.id)
+  if (branchIds.length === 0) {
+    return null
+  }
+
+  return { branchId: { in: branchIds } }
 }
 
 export function generatePrescriptionNumber(date: Date = new Date()): string {
@@ -126,16 +193,20 @@ export async function listPrescriptions(params: PrescriptionQueryParams, actor: 
     sortOrder = 'desc',
   } = params
 
-  const targetBranch = actor.branchId ?? branchId
-  if (targetBranch) {
-    await assertBranchAccess(actor, targetBranch)
+  const scopeWhere = await resolvePrescriptionScopeWhere(actor, branchId)
+  if (!scopeWhere) {
+    return {
+      data: [],
+      pagination: {
+        page,
+        limit,
+        total: 0,
+        pages: 0,
+      },
+    }
   }
 
-  const where: Prisma.PrescriptionWhereInput = {}
-
-  if (targetBranch) {
-    where.branchId = targetBranch
-  }
+  const where: Prisma.PrescriptionWhereInput = { ...scopeWhere }
 
   if (status) {
     where.status = status
@@ -372,12 +443,12 @@ export async function addPrescriptionImage(
 }
 
 export async function getPrescriptionStats(branchId?: string, actor?: PrescriptionActor) {
-  const targetBranch = actor?.branchId ?? branchId
-  if (targetBranch && actor) {
-    await assertBranchAccess(actor, targetBranch)
+  const scopeWhere = await resolvePrescriptionScopeWhere(actor, branchId)
+  if (!scopeWhere) {
+    return { total: 0, pending: 0, approved: 0, dispensed: 0, rejected: 0 }
   }
 
-  const where: Prisma.PrescriptionWhereInput = targetBranch ? { branchId: targetBranch } : {}
+  const where: Prisma.PrescriptionWhereInput = { ...scopeWhere }
 
   const [total, pending, approved, dispensed, rejected] = await Promise.all([
     prisma.prescription.count({ where }),

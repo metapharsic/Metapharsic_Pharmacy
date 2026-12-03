@@ -10,6 +10,8 @@ import { ROUTES } from '@/lib/constants/routes'
 import { listPrescriptions } from '@/lib/prescriptions/prescription-service'
 import { prescriptionQuerySchema } from '@/lib/validations/prescription'
 
+export const dynamic = 'force-dynamic'
+
 export const metadata: Metadata = { title: 'Pending Prescriptions Queue' }
 
 export default async function PendingPrescriptionsPage() {
