@@ -292,6 +292,15 @@ export async function provisionPurchaseBill(
     const supDetails = parsed.supplierDetails || parsed.newSupplier
 
     if (supplierId && supDetails) {
+      const existingSup = tx.supplier.findUnique
+        ? await tx.supplier.findUnique({ where: { id: supplierId }, select: { id: true, organizationId: true } })
+        : null
+      if (existingSup && effectiveOrgId && existingSup.organizationId && existingSup.organizationId !== effectiveOrgId) {
+        supplierId = undefined
+      }
+    }
+
+    if (supplierId && supDetails) {
       // Update existing supplier with any newly provided credentials
       const updateData: Record<string, unknown> = {}
       if (effectiveOrgId) updateData.organizationId = effectiveOrgId
@@ -456,10 +465,11 @@ export async function provisionPurchaseBill(
           effectiveProductId === 'prod-default'
 
         // 1. If an actual database product ID was supplied (and NOT marked as new product),
-        // verify that the product's name closely matches cleanProductName to avoid cross-product pollution
+        // verify that the product's name closely matches AND belongs to the SAME organization to avoid cross-tenant pollution
         if (!isGeneratedId && !item.isNewProduct && tx.product.findUnique) {
           const candidate = await tx.product.findUnique({ where: { id: effectiveProductId } })
-          if (candidate && candidate.name) {
+          const sameOrg = !effectiveOrgId || !candidate?.organizationId || candidate.organizationId === effectiveOrgId
+          if (candidate && candidate.name && sameOrg) {
             const candName = candidate.name.trim().toLowerCase()
             const reqName = cleanProductName.toLowerCase()
             if (candName === reqName || candName.includes(reqName) || reqName.includes(candName)) {
@@ -510,6 +520,7 @@ export async function provisionPurchaseBill(
                 cgstRate: (item.taxPercent || 12) / 2,
                 sgstRate: (item.taxPercent || 12) / 2,
                 igstRate: item.taxPercent || 12,
+                ...(effectiveOrgId ? { organizationId: effectiveOrgId } : {}),
               },
             })
             validHsnCode = hsnClean
