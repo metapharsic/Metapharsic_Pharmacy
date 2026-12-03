@@ -856,12 +856,24 @@ export async function getGstSummary(
   const branchId = query.branchId ?? actor.branchId ?? undefined
   const orgId = actor.isSuperAdmin ? (actor.organizationId || undefined) : (actor.organizationId || '__NO_ACCESS__')
 
+  let branchFilter: PrismaTypes.GstTransactionWhereInput = {}
+  if (branchId) {
+    branchFilter = { branchId }
+  } else if (orgId) {
+    if (orgId === '__NO_ACCESS__') {
+      branchFilter = { branchId: '__NO_ACCESS__' }
+    } else {
+      const orgBranches = await prisma.branch.findMany({
+        where: { organizationId: orgId },
+        select: { id: true },
+      })
+      const ids = orgBranches.map((b) => b.id)
+      branchFilter = ids.length > 0 ? { branchId: { in: ids } } : { branchId: '__NO_ACCESS__' }
+    }
+  }
+
   const where: PrismaTypes.GstTransactionWhereInput = {
-    ...(branchId
-      ? { branchId }
-      : orgId
-        ? { branch: { organizationId: orgId } }
-        : {}),
+    ...branchFilter,
     ...(query.type ? { type: query.type } : {}),
     ...(query.returnPeriod ? { returnPeriod: query.returnPeriod } : {}),
     ...(query.filed === undefined ? {} : { isFiled: query.filed }),

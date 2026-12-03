@@ -1123,14 +1123,24 @@ export async function getBatchWiseStockSummary(
     ? (actor.organizationId || undefined)
     : (actor?.organizationId || '__NO_ACCESS__')
 
+  let batchWhere: Record<string, unknown> = {}
+  if (effectiveBranchId) {
+    batchWhere = { branchId: effectiveBranchId }
+  } else if (scopedOrgId) {
+    if (scopedOrgId === '__NO_ACCESS__') {
+      batchWhere = { branchId: '__NO_ACCESS__' }
+    } else {
+      const branches = await prisma.branch.findMany({
+        where: { organizationId: scopedOrgId },
+        select: { id: true },
+      })
+      const ids = branches.map((b) => b.id)
+      batchWhere = ids.length > 0 ? { branchId: { in: ids } } : { branchId: '__NO_ACCESS__' }
+    }
+  }
+
   const batches = await prisma.batch.findMany({
-    where: {
-      ...(effectiveBranchId
-        ? { branchId: effectiveBranchId }
-        : scopedOrgId
-          ? { branch: { organizationId: scopedOrgId } }
-          : {}),
-    },
+    where: batchWhere,
     orderBy: [{ expiryDate: 'asc' }, { batchNumber: 'asc' }],
     include: {
       product: {

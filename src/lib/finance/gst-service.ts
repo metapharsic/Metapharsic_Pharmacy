@@ -33,12 +33,24 @@ function toNumber(value: Prisma.Decimal | number | null | undefined): number {
   return Number(value ?? 0)
 }
 
-function buildGstTenantFilter(actor: AuthUser, branchId?: string): Record<string, unknown> {
+async function buildGstTenantFilter(actor: AuthUser, branchId?: string): Promise<Record<string, unknown>> {
   if (branchId) return { branchId }
   if (actor.isSuperAdmin) {
-    return actor.organizationId ? { branch: { organizationId: actor.organizationId } } : {}
+    if (!actor.organizationId) return {}
+    const branches = await prisma.branch.findMany({
+      where: { organizationId: actor.organizationId },
+      select: { id: true },
+    })
+    const ids = branches.map((b) => b.id)
+    return ids.length > 0 ? { branchId: { in: ids } } : { branchId: '__NO_ACCESS__' }
   }
-  return { branch: { organizationId: actor.organizationId || '__NO_ACCESS__' } }
+  if (!actor.organizationId) return { branchId: '__NO_ACCESS__' }
+  const branches = await prisma.branch.findMany({
+    where: { organizationId: actor.organizationId },
+    select: { id: true },
+  })
+  const ids = branches.map((b) => b.id)
+  return ids.length > 0 ? { branchId: { in: ids } } : { branchId: '__NO_ACCESS__' }
 }
 
 export async function postGstTransactionForSale(
@@ -166,7 +178,7 @@ export async function syncMissingGstTransactions(
   const query = params
   if (query.branchId) await assertBranchAccess(actor, query.branchId)
   const branchId = query.branchId ?? actor.branchId ?? undefined
-  const tenantFilter = buildGstTenantFilter(actor, branchId)
+  const tenantFilter = await buildGstTenantFilter(actor, branchId)
 
   const sales = await prisma.sale.findMany({
     where: {
@@ -245,7 +257,7 @@ export async function getGstr1Report(
   const query = params
   if (query.branchId) await assertBranchAccess(actor, query.branchId)
   const branchId = query.branchId ?? actor.branchId ?? undefined
-  const tenantFilter = buildGstTenantFilter(actor, branchId)
+  const tenantFilter = await buildGstTenantFilter(actor, branchId)
 
   const where: Prisma.GstTransactionWhereInput = {
     referenceType: 'SALE',
@@ -362,7 +374,7 @@ export async function getGstr3bReport(
   const query = params
   if (query.branchId) await assertBranchAccess(actor, query.branchId)
   const branchId = query.branchId ?? actor.branchId ?? undefined
-  const tenantFilter = buildGstTenantFilter(actor, branchId)
+  const tenantFilter = await buildGstTenantFilter(actor, branchId)
 
   const baseWhere: Prisma.GstTransactionWhereInput = {
     ...tenantFilter,
@@ -459,7 +471,7 @@ export async function fileGstReturnPeriod(
   const input = params
   if (input.branchId) await assertBranchAccess(actor, input.branchId)
   const branchId = input.branchId ?? actor.branchId ?? undefined
-  const tenantFilter = buildGstTenantFilter(actor, branchId)
+  const tenantFilter = await buildGstTenantFilter(actor, branchId)
 
   const where: Prisma.GstTransactionWhereInput = {
     returnPeriod: input.returnPeriod,
