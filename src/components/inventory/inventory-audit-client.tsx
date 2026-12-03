@@ -148,6 +148,7 @@ export type AuditProfile =
 export function InventoryAuditClient() {
   const [audit, setAudit] = useState<AuditSession | null>(null)
   const [loading, setLoading] = useState(true)
+  const [loadError, setLoadError] = useState<string | null>(null)
   const [runningAudit, setRunningAudit] = useState(false)
   const [reconciling, setReconciling] = useState(false)
   const [search, setSearch] = useState('')
@@ -184,14 +185,24 @@ export function InventoryAuditClient() {
   // 1. Fetch latest audit snapshot
   const fetchLatestAudit = useCallback(async () => {
     setLoading(true)
+    setLoadError(null)
     try {
       const res = await fetch('/api/inventory/audit')
-      const json = await res.json()
-      if (json.success && json.data) {
+      const rawText = await res.text()
+      let json: any = {}
+      try {
+        json = rawText ? JSON.parse(rawText) : {}
+      } catch {
+        const msg = `Server returned invalid response (HTTP ${res.status})`
+        setLoadError(msg)
+        toast.error(msg)
+        return
+      }
+      if (res.ok && json.success && json.data) {
         setAudit(json.data)
         const counts: Record<string, number> = {}
         const reasons: Record<string, string> = {}
-        json.data.lines.forEach((l: AuditLine) => {
+        ;(json.data.lines || []).forEach((l: AuditLine) => {
           counts[l.productId] = l.physicalQty
           if (l.discrepancyReason) {
             reasons[l.productId] = l.discrepancyReason
@@ -200,10 +211,14 @@ export function InventoryAuditClient() {
         setPhysicalCounts(counts)
         setDiscrepancyReasons(reasons)
       } else {
-        toast.error('Failed to load inventory audit data')
+        const errMsg = json?.error?.message || `Failed to load inventory audit data (HTTP ${res.status})`
+        setLoadError(errMsg)
+        toast.error(errMsg)
       }
-    } catch {
-      toast.error('Network error loading audit data')
+    } catch (err: any) {
+      const errMsg = err?.message || 'Network error loading audit data'
+      setLoadError(errMsg)
+      toast.error(errMsg)
     } finally {
       setLoading(false)
     }
@@ -864,11 +879,11 @@ export function InventoryAuditClient() {
                     pid: 14201,
                     status: 'COMPLETED' as const,
                     progressPercent: 100,
-                    itemsScanned: audit?.totalProductsScanned || 43,
+                    itemsScanned: audit?.totalProductsScanned || 0,
                     discrepanciesCount: audit?.discrepantBatchesCount || 0,
-                    executionDurationMs: 42,
-                    memoryUsageMb: 19.4,
-                    summary: { items: '43 Products / 135 Batches' },
+                    executionDurationMs: 0,
+                    memoryUsageMb: 0,
+                    summary: { items: '0 Products / 0 Batches' },
                   },
                   {
                     threadId: 'THREAD_2_SCHEDULE_H1_NARCOTICS',
@@ -876,10 +891,10 @@ export function InventoryAuditClient() {
                     pid: 14202,
                     status: 'COMPLETED' as const,
                     progressPercent: 100,
-                    itemsScanned: 8,
+                    itemsScanned: 0,
                     discrepanciesCount: 0,
-                    executionDurationMs: 28,
-                    memoryUsageMb: 21.2,
+                    executionDurationMs: 0,
+                    memoryUsageMb: 0,
                     summary: { compliance: '100% Rx Verified' },
                   },
                   {
@@ -888,11 +903,11 @@ export function InventoryAuditClient() {
                     pid: 14203,
                     status: 'COMPLETED' as const,
                     progressPercent: 100,
-                    itemsScanned: 135,
+                    itemsScanned: 0,
                     discrepanciesCount: 0,
-                    executionDurationMs: 31,
-                    memoryUsageMb: 19.8,
-                    summary: { cutStripPacks: '29 Blister Lines' },
+                    executionDurationMs: 0,
+                    memoryUsageMb: 0,
+                    summary: { cutStripPacks: '0 Blister Lines' },
                   },
                   {
                     threadId: 'THREAD_4_VALUATION_LEDGER',
@@ -900,10 +915,10 @@ export function InventoryAuditClient() {
                     pid: 14204,
                     status: 'COMPLETED' as const,
                     progressPercent: 100,
-                    itemsScanned: 43,
+                    itemsScanned: 0,
                     discrepanciesCount: 0,
-                    executionDurationMs: 18,
-                    memoryUsageMb: 20.6,
+                    executionDurationMs: 0,
+                    memoryUsageMb: 0,
                     summary: { holdingAssetValue: 'Validated' },
                   },
                   {
@@ -912,11 +927,11 @@ export function InventoryAuditClient() {
                     pid: 14205,
                     status: 'COMPLETED' as const,
                     progressPercent: 100,
-                    itemsScanned: 43,
+                    itemsScanned: 0,
                     discrepanciesCount: 0,
-                    executionDurationMs: 14,
-                    memoryUsageMb: 17.2,
-                    summary: { seal: 'SHA-256 Verified' },
+                    executionDurationMs: 0,
+                    memoryUsageMb: 0,
+                    summary: { seal: 'SHA-256 Ready' },
                   },
                 ]
             ).map((th, idx) => (
@@ -1115,10 +1130,23 @@ export function InventoryAuditClient() {
                     Loading inventory audit lines...
                   </TableCell>
                 </TableRow>
+              ) : loadError ? (
+                <TableRow>
+                  <TableCell colSpan={9} className="h-32 text-center text-rose-600 text-xs">
+                    <div className="space-y-2">
+                      <p className="font-semibold">{loadError}</p>
+                      <Button size="sm" variant="outline" onClick={fetchLatestAudit}>
+                        Retry Audit Fetch
+                      </Button>
+                    </div>
+                  </TableCell>
+                </TableRow>
               ) : computedLines.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={9} className="h-32 text-center text-muted-foreground text-xs">
-                    No items matching filter criteria.
+                    {audit && audit.lines.length === 0
+                      ? 'No inventory items or stock batches found for this dispensary yet.'
+                      : 'No items matching filter criteria.'}
                   </TableCell>
                 </TableRow>
               ) : (

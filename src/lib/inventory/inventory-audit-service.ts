@@ -155,6 +155,13 @@ function runWorkerTask<TInput, TOutput>(
   payload: TInput
 ): Promise<TOutput> {
   return new Promise<TOutput>((resolve) => {
+    let safePayload = payload
+    try {
+      safePayload = JSON.parse(JSON.stringify(payload))
+    } catch {
+      safePayload = payload
+    }
+
     try {
       let workerPath = path.resolve(__dirname, 'workers/inventory-audit.worker.js')
       if (!fs.existsSync(workerPath)) {
@@ -162,7 +169,7 @@ function runWorkerTask<TInput, TOutput>(
         if (fs.existsSync(altPath)) {
           workerPath = altPath
         } else {
-          return resolve(runFallbackTask<TInput, TOutput>(command, payload))
+          return resolve(runFallbackTask<TInput, TOutput>(command, safePayload))
         }
       }
 
@@ -171,7 +178,7 @@ function runWorkerTask<TInput, TOutput>(
 
       const timeout = setTimeout(() => {
         void worker.terminate()
-        resolve(runFallbackTask<TInput, TOutput>(command, payload))
+        resolve(runFallbackTask<TInput, TOutput>(command, safePayload))
       }, 5000)
 
       worker.on(
@@ -183,7 +190,7 @@ function runWorkerTask<TInput, TOutput>(
             if (msg.success && msg.data !== undefined) {
               resolve(msg.data)
             } else {
-              resolve(runFallbackTask<TInput, TOutput>(command, payload))
+              resolve(runFallbackTask<TInput, TOutput>(command, safePayload))
             }
           }
         }
@@ -192,12 +199,12 @@ function runWorkerTask<TInput, TOutput>(
       worker.on('error', () => {
         clearTimeout(timeout)
         void worker.terminate()
-        resolve(runFallbackTask<TInput, TOutput>(command, payload))
+        resolve(runFallbackTask<TInput, TOutput>(command, safePayload))
       })
 
-      worker.postMessage({ id: taskId, command, payload })
+      worker.postMessage({ id: taskId, command, payload: safePayload })
     } catch {
-      resolve(runFallbackTask<TInput, TOutput>(command, payload))
+      resolve(runFallbackTask<TInput, TOutput>(command, safePayload))
     }
   })
 }
@@ -470,23 +477,27 @@ export async function runMultiThreadedInventoryAudit(params: {
     )
   }
 
-  // 5. Create immutable audit log entry
-  await prisma.auditLog.create({
-    data: {
-      userId: conductedById,
-      action: 'INVENTORY_AUDIT_RUN',
-      entity: 'InventoryAudit',
-      entityId: auditId,
-      metadata: {
-        auditNumber,
-        auditType,
-        totalProductsScanned: products.length,
-        discrepanciesFound: t1.discrepanciesCount,
-        integrityHash,
-        threadCount: threads.length,
+  // 5. Create immutable audit log entry (non-blocking if logger fails)
+  try {
+    await prisma.auditLog.create({
+      data: {
+        userId: conductedById,
+        action: 'INVENTORY_AUDIT_RUN',
+        entity: 'InventoryAudit',
+        entityId: auditId,
+        metadata: {
+          auditNumber,
+          auditType,
+          totalProductsScanned: products.length,
+          discrepanciesFound: t1.discrepanciesCount,
+          integrityHash,
+          threadCount: threads.length,
+        },
       },
-    },
-  })
+    })
+  } catch {
+    // Do not fail audit return if AuditLog insertion fails
+  }
 
   return {
     auditId,
@@ -533,6 +544,18 @@ export async function getLatestInventoryAudit(branchId?: string): Promise<Invent
     aud.id
   )) as any[]
 
+  let parsedThreads: ThreadExecutionStatus[] = []
+  try {
+    if (Array.isArray(aud.threadStats)) {
+      parsedThreads = aud.threadStats
+    } else if (typeof aud.threadStats === 'string') {
+      const p = JSON.parse(aud.threadStats)
+      if (Array.isArray(p)) parsedThreads = p
+    }
+  } catch {
+    parsedThreads = []
+  }
+
   return {
     auditId: aud.id,
     auditNumber: aud.auditNumber,
@@ -544,25 +567,25 @@ export async function getLatestInventoryAudit(branchId?: string): Promise<Invent
     integrityHash: aud.integrityHash,
     merkleRoot: aud.merkleRoot || (aud.integrityHash ? `ROOT:${aud.integrityHash.slice(0, 16)}` : 'N/A'),
     signatureData: aud.signatureData || null,
-    systemTotalQty: aud.systemTotalQty,
-    physicalTotalQty: aud.physicalTotalQty,
-    varianceQty: aud.varianceQty,
+    systemTotalQty: Number(aud.systemTotalQty || 0),
+    physicalTotalQty: Number(aud.physicalTotalQty || 0),
+    varianceQty: Number(aud.varianceQty || 0),
     varianceCostValue: Number(aud.varianceCostValue || 0),
     varianceMrpValue: Number(aud.varianceMrpValue || 0),
-    totalProductsScanned: aud.totalProductsScanned,
-    totalBatchesScanned: aud.totalBatchesScanned,
-    discrepantBatchesCount: aud.discrepantBatchesCount,
-    threads: Array.isArray(aud.threadStats) ? aud.threadStats : [],
-    lines: lines.map((l) => ({
+    totalProductsScanned: Number(aud.totalProductsScanned || 0),
+    totalBatchesScanned: Number(aud.totalBatchesScanned || 0),
+    discrepantBatchesCount: Number(aud.discrepantBatchesCount || 0),
+    threads: parsedThreads,
+    lines: (lines || []).map((l) => ({
       productId: l.productId,
       productName: l.productName,
       sku: l.sku,
       batchId: l.batchId,
       batchNumber: l.batchNumber,
       rackLocation: l.rackLocation,
-      systemQty: l.systemQty,
-      physicalQty: l.physicalQty,
-      varianceQty: l.varianceQty,
+      systemQty: Number(l.systemQty || 0),
+      physicalQty: Number(l.physicalQty || 0),
+      varianceQty: Number(l.varianceQty || 0),
       unitCost: Number(l.unitCost || 0),
       unitMrp: Number(l.unitMrp || 0),
       varianceCost: Number(l.varianceCost || 0),
@@ -573,8 +596,8 @@ export async function getLatestInventoryAudit(branchId?: string): Promise<Invent
       discrepancyReason: l.discrepancyReason,
       threadWorkerId: l.threadWorkerId,
     })),
-    createdAt: aud.createdAt?.toISOString?.() || aud.createdAt,
-    reconciledAt: aud.reconciledAt?.toISOString?.() || aud.reconciledAt,
+    createdAt: aud.createdAt instanceof Date ? aud.createdAt.toISOString() : String(aud.createdAt || ''),
+    reconciledAt: aud.reconciledAt instanceof Date ? aud.reconciledAt.toISOString() : (aud.reconciledAt || null),
   }
 }
 
@@ -708,19 +731,23 @@ export async function reconcileInventoryAuditDiscrepancies(params: {
   )
 
   // Audit trail
-  await prisma.auditLog.create({
-    data: {
-      userId: approvedById,
-      action: 'INVENTORY_AUDIT_RECONCILED',
-      entity: 'InventoryAudit',
-      entityId: auditId,
-      metadata: {
-        auditNumber: aud.auditNumber,
-        reconciledLinesCount,
-        approvedById,
+  try {
+    await prisma.auditLog.create({
+      data: {
+        userId: approvedById,
+        action: 'INVENTORY_AUDIT_RECONCILED',
+        entity: 'InventoryAudit',
+        entityId: auditId,
+        metadata: {
+          auditNumber: aud.auditNumber,
+          reconciledLinesCount,
+          approvedById,
+        },
       },
-    },
-  })
+    })
+  } catch {
+    // Non-blocking audit log
+  }
 
   return {
     success: true,

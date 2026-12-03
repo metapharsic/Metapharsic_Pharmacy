@@ -3,6 +3,8 @@ import { NextResponse } from 'next/server'
 
 import { requireAnyPermission } from '@/lib/auth/auth-helpers'
 import { PERMISSIONS } from '@/lib/constants/permissions'
+import prisma from '@/lib/db/prisma'
+import { assertBranchAccess } from '@/lib/inventory/branch-access'
 import { reconcileInventoryAuditDiscrepancies } from '@/lib/inventory/inventory-audit-service'
 
 // POST /api/inventory/audit/reconcile
@@ -20,6 +22,21 @@ export async function POST(req: NextRequest) {
         { success: false, error: { message: 'Audit ID is required' } },
         { status: 400 }
       )
+    }
+
+    // Verify audit belongs to a branch accessible by this user
+    if (!user.isSuperAdmin) {
+      const audits = (await prisma.$queryRawUnsafe(
+        `SELECT "branchId" FROM "public"."inventory_audits" WHERE "id" = $1 LIMIT 1;`,
+        body.auditId
+      )) as Array<{ branchId: string }>
+      if (!audits?.[0]?.branchId) {
+        return NextResponse.json(
+          { success: false, error: { message: 'Inventory audit not found' } },
+          { status: 404 }
+        )
+      }
+      await assertBranchAccess(user, audits[0].branchId)
     }
 
     const result = await reconcileInventoryAuditDiscrepancies({
