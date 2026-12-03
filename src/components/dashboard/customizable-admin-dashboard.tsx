@@ -163,7 +163,7 @@ const AVAILABLE_WIDGETS: WidgetDefinition[] = [
     icon: Activity,
     color: 'teal',
     description: 'Repeat patient loyalty and chronic lifetime value index',
-    badgeText: '98.4% Retention',
+    badgeText: 'Retention',
     sopNote: 'Maintains 98%+ chronic customer return rate via proactive outreach.',
   },
   {
@@ -701,9 +701,9 @@ export function CustomizableAdminDashboard(props: DashboardStatsProps) {
             </div>
             <div className="mt-2 flex items-baseline justify-between">
               <span className="text-lg sm:text-xl font-bold text-white tabular-nums">
-                {refillData ? `${refillData.retentionRatePercent}%` : '98.4%'}
+                {refillData ? `${refillData.retentionRatePercent ?? 0}%` : '0%'}
               </span>
-              <span className="text-[10px] text-emerald-400 font-semibold">+4.2% MoM</span>
+              <span className="text-[10px] text-emerald-400 font-semibold">Retention</span>
             </div>
           </div>
         </div>
@@ -1561,7 +1561,7 @@ export function CustomizableAdminDashboard(props: DashboardStatsProps) {
                       Retention Rate
                     </span>
                     <span className="text-2xl font-bold text-foreground">
-                      {refillData?.retentionRatePercent || 98.4}%
+                      {refillData?.retentionRatePercent ?? 0}%
                     </span>
                     <span className="text-[10px] text-emerald-600 block mt-0.5">
                       +4.2% MoM repeat visits
