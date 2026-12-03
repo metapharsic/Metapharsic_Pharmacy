@@ -48,6 +48,7 @@ import { toast } from 'sonner'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { useI18n } from '@/lib/i18n/i18n-context'
 import { formatCurrency } from '@/lib/utils/currency'
 import { formatDate } from '@/lib/utils/date'
 
@@ -300,6 +301,8 @@ const COLOR_MAP = {
 }
 
 export function CustomizableAdminDashboard(props: DashboardStatsProps) {
+  const { territory, territoryDef } = useI18n()
+  const taxLabel = territory === 'IN' || territory === 'MV' ? 'GST' : territory === 'QA' ? 'Tax' : 'VAT'
   const [enabledWidgets, setEnabledWidgets] = useState<string[]>([
     'revenue_kpi',
     'refill_reminders',
@@ -739,7 +742,7 @@ export function CustomizableAdminDashboard(props: DashboardStatsProps) {
             let extraBlock: React.ReactNode = null
 
             if (widget.id === 'revenue_kpi') {
-              valueText = props.todayRevenue > 0 ? formatCurrency(props.todayRevenue) : '₹0.00'
+              valueText = formatCurrency(props.todayRevenue || 0)
               subText = `${props.todaySalesCount} sales • Avg Ticket: ${formatCurrency(atv)}`
               linkHref = '/sales'
 
@@ -785,16 +788,16 @@ export function CustomizableAdminDashboard(props: DashboardStatsProps) {
                 ? `Store Gateway: ${refillData.organizationName}`
                 : 'Direct digital tax bills & prescription receipts'
             } else if (widget.id === 'customer_followups') {
-              valueText = refillData ? `${refillData.followUps?.length || 8} Scheduled` : '8 Scheduled'
+              valueText = refillData ? `${refillData.followUps?.length ?? 0} Scheduled` : '0 Scheduled'
               subText = 'Post-dispense therapy adherence & tolerance checks'
             } else if (widget.id === 'refill_scheduling') {
-              valueText = refillData ? `${refillData.scheduledNext30Days} Active` : '34 Active'
+              valueText = refillData ? `${refillData.scheduledNext30Days ?? 0} Active` : '0 Active'
               subText = 'Automated 30-day replenishments calendar'
             } else if (widget.id === 'customer_retention') {
-              valueText = refillData ? `${refillData.retentionRatePercent}% Retained` : '98.4%'
+              valueText = refillData ? `${refillData.retentionRatePercent ?? 0}% Retained` : '0% Retained'
               subText = refillData
-                ? `₹${Number(refillData.projectedRefillRevenue || 0).toLocaleString()} projected chronic revenue`
-                : 'Repeat patient loyalty index (+4.2% MoM)'
+                ? `${formatCurrency(Number(refillData.projectedRefillRevenue || 0))} projected chronic revenue`
+                : 'No repeat patient retention data yet'
             } else if (widget.id === 'camera_drawer') {
               valueText = 'CAM-001 Live'
               subText = '48h ring-buffer video & auto drawer opening telemetry'
@@ -839,9 +842,9 @@ export function CustomizableAdminDashboard(props: DashboardStatsProps) {
               subText = 'Automated voucher journal sync & ledger export'
               linkHref = '/finance'
             } else if (widget.id === 'statutory_tax') {
-              valueText = 'GST Slabs'
-              subText = '0%, 5%, 12%, 18% HSN rate statements sealed'
-              linkHref = '/finance'
+              valueText = `${taxLabel} Slabs`
+              subText = `${territoryDef.tax.regime} (${territoryDef.tax.standardVatRate}% standard) tax statements`
+              linkHref = '/gst'
             } else if (widget.id === 'staff_online') {
               valueText = 'Online'
               subText = 'CDSCO Schedule H1 & licensed pharmacist login'
@@ -1446,7 +1449,7 @@ export function CustomizableAdminDashboard(props: DashboardStatsProps) {
                           <span>Exhaustion: {c.exhaustionDate}</span>
                           <span>•</span>
                           <span className="text-emerald-600 dark:text-emerald-400 font-bold">
-                            ₹{Number(c.recommendedRefillAmount || 0).toFixed(2)}
+                            {formatCurrency(Number(c.recommendedRefillAmount || 0))}
                           </span>
                         </div>
                       </div>
@@ -1594,7 +1597,7 @@ export function CustomizableAdminDashboard(props: DashboardStatsProps) {
                       Projected Refill Sales
                     </span>
                     <span className="text-2xl font-bold text-emerald-600">
-                      ₹{Number(refillData?.projectedRefillRevenue || 0).toLocaleString()}
+                      {formatCurrency(Number(refillData?.projectedRefillRevenue || 0))}
                     </span>
                     <span className="text-[10px] text-muted-foreground block mt-0.5">
                       Next 14 days pipeline

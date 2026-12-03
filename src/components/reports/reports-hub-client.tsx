@@ -58,6 +58,7 @@ import {
 } from '@/components/ui/table'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useToast } from '@/lib/hooks/use-toast'
+import { useI18n } from '@/lib/i18n/i18n-context'
 import { downloadExcelWorkbook } from '@/lib/reports/excel-export-service'
 import type { ExecutiveDigestData } from '@/lib/reports/executive-digest-service'
 import { formatCurrency } from '@/lib/utils/currency'
@@ -139,7 +140,10 @@ export function ReportsHubClient() {
   const [activeTab, setActiveTab] = useState('sales')
   const [search, setSearch] = useState('')
   const [period, setPeriod] = useState<'daily' | 'weekly' | 'monthly' | 'custom'>('monthly')
+  const router_unused = undefined
   const toast = useToast()
+  const { territoryDef } = useI18n()
+  const currSym = territoryDef.currency.symbolEn === 'INR' ? '₹' : `${territoryDef.currency.symbolEn} `
 
   // Sales data
   const [sales, setSales] = useState<SaleReportRow[]>([])
@@ -345,19 +349,19 @@ export function ReportsHubClient() {
           metadata: {
             Period: period.toUpperCase(),
             'Total Invoices': sales.length,
-            'Total Completed Revenue': `₹${completedRevenue.toFixed(2)}`,
-            'Total Tax Collected': `₹${totalTax.toFixed(2)}`,
-            'Total Discounts Given': `₹${totalDiscount.toFixed(2)}`,
-            'Average Bill Value': `₹${sales.length > 0 ? (completedRevenue / sales.length).toFixed(2) : '0.00'}`,
+            'Total Completed Revenue': `${currSym}${completedRevenue.toFixed(2)}`,
+            'Total Tax Collected': `${currSym}${totalTax.toFixed(2)}`,
+            'Total Discounts Given': `${currSym}${totalDiscount.toFixed(2)}`,
+            'Average Bill Value': `${currSym}${sales.length > 0 ? (completedRevenue / sales.length).toFixed(2) : '0.00'}`,
           },
           headers: ['Metric', 'Value'],
           data: [
             ['Total Invoices Recorded', sales.length],
             ['Completed Sales Count', completedSales.length],
-            ['Gross Revenue Completed (₹)', completedRevenue],
-            ['Total Tax Collected (₹)', totalTax],
-            ['Total Discounts (₹)', totalDiscount],
-            ['Average Order Value (₹)', sales.length > 0 ? Math.round((completedRevenue / sales.length) * 100) / 100 : 0],
+            [`Gross Revenue Completed (${territoryDef.currency.code})`, completedRevenue],
+            [`Total Tax Collected (${territoryDef.currency.code})`, totalTax],
+            [`Total Discounts (${territoryDef.currency.code})`, totalDiscount],
+            [`Average Order Value (${territoryDef.currency.code})`, sales.length > 0 ? Math.round((completedRevenue / sales.length) * 100) / 100 : 0],
           ],
         },
         {
@@ -369,10 +373,10 @@ export function ReportsHubClient() {
             'Customer Name',
             'Doctor',
             'Items Count',
-            'Subtotal (₹)',
-            'Discount (₹)',
-            'Tax (₹)',
-            'Total Amount (₹)',
+            `Subtotal (${territoryDef.currency.code})`,
+            `Discount (${territoryDef.currency.code})`,
+            `Tax (${territoryDef.currency.code})`,
+            `Total Amount (${territoryDef.currency.code})`,
             'Payment Mode',
             'Status',
           ],
@@ -486,10 +490,10 @@ export function ReportsHubClient() {
             'Phone',
             'Prescriptions Referred',
             'Sales Referred',
-            'Revenue Generated (₹)',
-            'Total Commission (₹)',
-            'Paid Commission (₹)',
-            'Pending Commission (₹)',
+            `Revenue Generated (${territoryDef.currency.code})`,
+            `Total Commission (${territoryDef.currency.code})`,
+            `Paid Commission (${territoryDef.currency.code})`,
+            `Pending Commission (${territoryDef.currency.code})`,
           ],
           data: doctors.map((d) => [
             d.name,

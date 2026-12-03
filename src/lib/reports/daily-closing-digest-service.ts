@@ -122,17 +122,10 @@ export class DailyClosingDigestService {
           include: { organization: true },
         }))
     }
-    if (!branch && !organizationId) {
-      branch = await prisma.branch.findFirst({
-        where: { isHeadOffice: true },
-        include: { organization: true },
-      })
-    }
-
     const resolvedBranchId = branch?.id ?? ''
     const effectiveOrgId = organizationId || branch?.organizationId || branch?.organization?.id || ''
     const branchName = branch?.name ?? 'Main Dispensary'
-    const organizationName = branch?.organization?.name ?? 'PharmaCare Medical'
+    const organizationName = branch?.organization?.name ?? 'Dispensary'
 
     const dayStart = startOfDay(targetDate)
     const dayEnd = endOfDay(targetDate)

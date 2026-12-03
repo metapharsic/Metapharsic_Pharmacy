@@ -6,6 +6,8 @@ import { PERMISSIONS } from '@/lib/constants/permissions'
 import prisma from '@/lib/db/prisma'
 import { CustomizableAdminDashboard } from '@/components/dashboard/customizable-admin-dashboard'
 
+export const dynamic = 'force-dynamic'
+
 export const metadata: Metadata = { title: 'Admin Dispensary Dashboard | Sovereign Pharma' }
 
 async function getDashboardStats(permissions: {
@@ -21,6 +23,26 @@ async function getDashboardStats(permissions: {
     const organizationId = tenant?.organizationId || undefined
     const branchId = tenant?.branchId || undefined
     const orgBranchIds = tenant?.orgBranchIds ?? []
+
+    if (!tenant || (!tenant.isSuperAdmin && !organizationId && !branchId)) {
+      return {
+        todaySales: null,
+        totalProducts: 0,
+        lowStockCount: 0,
+        expiringCount: 0,
+        criticalExpiringCount: 0,
+        pendingPrescriptions: null,
+        recentSales: [],
+        branchId: undefined,
+        paymentSplit: {},
+        totalPatients: 0,
+        totalSuppliers: 0,
+        branchName: undefined,
+        organizationName: undefined,
+        gstin: undefined,
+        dlNumber: undefined,
+      }
+    }
 
     const branchScope = branchId
       ? { branchId }

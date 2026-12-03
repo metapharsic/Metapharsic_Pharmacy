@@ -100,17 +100,10 @@ export class ExecutiveDigestService {
           include: { organization: true },
         }))
     }
-    if (!branch && !organizationId) {
-      branch = await prisma.branch.findFirst({
-        where: { isHeadOffice: true },
-        include: { organization: true },
-      })
-    }
-
     const resolvedBranchId = branch?.id ?? ''
     const effectiveOrgId = organizationId || branch?.organizationId || branch?.organization?.id || ''
     const branchName = branch?.name ?? 'Main Dispensary'
-    const organizationName = branch?.organization?.name ?? 'Metapharsic Pharmacare'
+    const organizationName = branch?.organization?.name ?? 'Dispensary'
 
     // 2. Resolve date range
     let periodStart: Date

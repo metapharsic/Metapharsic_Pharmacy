@@ -43,6 +43,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import type { FinanceSummary } from '@/lib/finance/finance-service'
+import { useI18n } from '@/lib/i18n/i18n-context'
 import { formatCurrency } from '@/lib/utils/currency'
 
 export interface LedgerRow {
@@ -61,6 +62,9 @@ interface FinanceOverviewProps {
 
 export function FinanceOverview({ summary, ledgers }: FinanceOverviewProps) {
   const router = useRouter()
+  const { territory, territoryDef } = useI18n()
+  const taxLabel = territory === 'IN' || territory === 'MV' ? 'GST' : territory === 'QA' ? 'Tax' : 'VAT'
+  const currSym = territoryDef.currency.symbolEn
   const [isCreatingLedger, setIsCreatingLedger] = React.useState(false)
   const [ledgerLoading, setLedgerLoading] = React.useState(false)
   const [newLedger, setNewLedger] = React.useState({
@@ -157,7 +161,7 @@ export function FinanceOverview({ summary, ledgers }: FinanceOverviewProps) {
       icon: Landmark,
     },
     {
-      title: 'Net GST Payable',
+      title: `Net ${taxLabel} Payable`,
       value: formatCurrency(summary.netGstPayable),
       note: 'Output tax less input tax',
       icon: ReceiptIndianRupee,
@@ -227,7 +231,7 @@ export function FinanceOverview({ summary, ledgers }: FinanceOverviewProps) {
                   </Select>
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="openingBalance">Opening Balance (₹)</Label>
+                  <Label htmlFor="openingBalance">Opening Balance ({currSym})</Label>
                   <Input
                     id="openingBalance"
                     type="number"
@@ -305,7 +309,7 @@ export function FinanceOverview({ summary, ledgers }: FinanceOverviewProps) {
                     </Select>
                   </div>
                   <div className="space-y-2">
-                    <Label htmlFor="amount">Amount (₹)</Label>
+                    <Label htmlFor="amount">Amount ({currSym})</Label>
                     <Input
                       id="amount"
                       type="number"
@@ -344,7 +348,7 @@ export function FinanceOverview({ summary, ledgers }: FinanceOverviewProps) {
             <Link href="/finance/payables">Payables</Link>
           </Button>
           <Button asChild variant="outline" size="sm">
-            <Link href="/gst">GST & Taxes</Link>
+            <Link href="/gst">{taxLabel} & Taxes</Link>
           </Button>
         </div>
       </div>
@@ -390,7 +394,7 @@ export function FinanceOverview({ summary, ledgers }: FinanceOverviewProps) {
         </Card>
         <Card>
           <CardHeader>
-            <CardTitle className="text-sm font-medium">GST Collected / Paid</CardTitle>
+            <CardTitle className="text-sm font-medium">{taxLabel} Collected / Paid</CardTitle>
           </CardHeader>
           <CardContent>
             <div className="text-xl font-semibold tabular-nums">

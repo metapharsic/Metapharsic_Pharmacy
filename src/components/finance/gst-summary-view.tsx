@@ -141,18 +141,23 @@ export function GstSummaryView({
   showReportAction = true,
 }: GstSummaryViewProps) {
   const router = useRouter()
-  const { territory, territoryDef, isAr } = useI18n()
+  const { territory, isAr } = useI18n()
   const taxProfile = getTerritoryTaxProfile(territory)
+  const taxLabel = territory === 'IN' || territory === 'MV' ? 'GST' : territory === 'QA' ? 'Tax' : 'VAT'
 
   const effectiveTitle =
-    territory !== 'IN' && title === 'GST Reports'
-      ? (isAr ? taxProfile.formTitleAr : taxProfile.formTitleEn)
-      : title
+    territory !== 'IN' && title === 'GST & Tax Management'
+      ? `${taxLabel} & Tax Management`
+      : territory !== 'IN' && title === 'GST Reports'
+        ? (isAr ? taxProfile.formTitleAr : taxProfile.formTitleEn)
+        : title
 
   const effectiveDescription =
     territory !== 'IN' && description.includes('GSTR-1')
       ? (isAr ? taxProfile.formDescriptionAr : taxProfile.formDescriptionEn)
-      : description
+      : territory !== 'IN' && description.includes('HSN summaries')
+        ? `Monitor output ${taxLabel}, input ${taxLabel}, tariff summaries, and ${taxProfile.regime} filing readiness.`
+        : description
   const [syncLoading, setSyncLoading] = React.useState(false)
   const [fileDialogOpen, setFileDialogOpen] = React.useState(false)
   const [fileLoading, setFileLoading] = React.useState(false)
@@ -178,7 +183,7 @@ export function GstSummaryView({
       }
       if (!res.ok) throw new Error(data.error?.message || 'Sync failed')
       toast.success(
-        `GST Sync complete: ${data.data.syncedSales} sales and ${data.data.syncedPurchases} purchases synced`
+        `${taxLabel} Sync complete: ${data.data.syncedSales} sales and ${data.data.syncedPurchases} purchases synced`
       )
       router.refresh()
     } catch (err) {
@@ -269,9 +274,9 @@ export function GstSummaryView({
             </DialogTrigger>
             <DialogContent>
               <DialogHeader>
-                <DialogTitle>File GST Return Period</DialogTitle>
+                <DialogTitle>File {taxLabel} Return Period</DialogTitle>
                 <DialogDescription>
-                  Lock and mark all GST transactions for the return period as filed.
+                  Lock and mark all {taxLabel} transactions for the return period as filed.
                 </DialogDescription>
               </DialogHeader>
               <form onSubmit={handleFileReturn} className="space-y-4">
@@ -298,7 +303,7 @@ export function GstSummaryView({
 
           {showReportAction && (
             <Button asChild variant="outline" size="sm">
-              <Link href="/gst/reports">GST Reports</Link>
+              <Link href="/gst/reports">{taxLabel} Reports</Link>
             </Button>
           )}
         </div>
