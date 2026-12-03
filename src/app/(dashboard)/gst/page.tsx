@@ -6,6 +6,8 @@ import { PERMISSIONS } from '@/lib/constants/permissions'
 import { getGstSummary } from '@/lib/finance/finance-service'
 import { gstReportQuerySchema } from '@/lib/validations/finance'
 
+export const dynamic = 'force-dynamic'
+
 export const metadata: Metadata = { title: 'GST & Tax Management' }
 
 export default async function GSTTaxManagementPage() {

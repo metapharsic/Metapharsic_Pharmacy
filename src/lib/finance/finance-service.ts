@@ -327,6 +327,15 @@ export async function createLedgerEntry(
   return prisma.$transaction(async (tx) => {
     const ledger = await tx.ledger.findUnique({ where: { id: data.ledgerId } })
     if (!ledger) throw new Error('Not Found: ledger')
+    if (!actor.isSuperAdmin) {
+      const orgId = actor.organizationId || '__NO_ACCESS__'
+      if (ledger.organizationId && ledger.organizationId !== orgId) {
+        throw new Error('Forbidden: ledger belongs to another organization')
+      }
+      if (!ledger.organizationId && !(await isLegacyOrganization(orgId))) {
+        throw new Error('Forbidden: ledger belongs to another organization')
+      }
+    }
 
     const newBalance =
       data.type === LedgerEntryType.DEBIT ? ledger.balance.add(amount) : ledger.balance.sub(amount)

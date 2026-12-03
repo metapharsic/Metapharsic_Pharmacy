@@ -20,6 +20,7 @@ jest.mock('@/lib/db/prisma', () => {
     customer: {
       aggregate: jest.fn(),
       findMany: jest.fn(),
+      findFirst: jest.fn(),
       count: jest.fn(),
       findUnique: jest.fn(),
       update: jest.fn(),
@@ -27,6 +28,7 @@ jest.mock('@/lib/db/prisma', () => {
     supplier: {
       aggregate: jest.fn(),
       findMany: jest.fn(),
+      findFirst: jest.fn(),
       count: jest.fn(),
       findUnique: jest.fn(),
       update: jest.fn(),
@@ -62,6 +64,7 @@ const prismaMock = prisma as unknown as {
   customer: {
     aggregate: jest.Mock
     findMany: jest.Mock
+    findFirst: jest.Mock
     count: jest.Mock
     findUnique: jest.Mock
     update: jest.Mock
@@ -69,6 +72,7 @@ const prismaMock = prisma as unknown as {
   supplier: {
     aggregate: jest.Mock
     findMany: jest.Mock
+    findFirst: jest.Mock
     count: jest.Mock
     findUnique: jest.Mock
     update: jest.Mock
@@ -94,6 +98,7 @@ const mockActor = {
   email: 'admin@pharmacare.local',
   role: 'owner',
   branchId: 'br-1',
+  organizationId: 'org-1',
 }
 
 describe('Finance Service', () => {
@@ -203,12 +208,12 @@ describe('Finance Service', () => {
 
   describe('Receivables & Customer Payments', () => {
     it('getCustomerLedgerStatement returns statement', async () => {
-      ;(prisma.customer.findUnique as jest.Mock).mockResolvedValueOnce({
+      ;(prisma.customer.findFirst as jest.Mock).mockResolvedValueOnce({
         id: 'cust-1',
         name: 'John Doe',
         phone: '9876543210',
-        outstandingBalance: new Prisma.Decimal(1200),
         creditLimit: new Prisma.Decimal(5000),
+        outstandingBalance: new Prisma.Decimal(1200),
       })
       ;(prisma.customerLedger.findMany as jest.Mock).mockResolvedValueOnce([
         {
@@ -225,7 +230,7 @@ describe('Finance Service', () => {
       ])
       ;(prisma.customerLedger.count as jest.Mock).mockResolvedValueOnce(1)
 
-      const res = await getCustomerLedgerStatement('cust-1')
+      const res = await getCustomerLedgerStatement('cust-1', {}, mockActor)
       expect(res.customer.name).toBe('John Doe')
       expect(res.customer.outstandingBalance).toBe(1200)
       expect(res.entries).toHaveLength(1)
@@ -235,6 +240,7 @@ describe('Finance Service', () => {
       ;(prisma.customer.findUnique as jest.Mock).mockResolvedValueOnce({
         id: 'cust-1',
         name: 'John Doe',
+        organizationId: 'org-1',
         outstandingBalance: new Prisma.Decimal(1200),
       })
       ;(prisma.payment.create as jest.Mock).mockResolvedValueOnce({
@@ -269,7 +275,7 @@ describe('Finance Service', () => {
 
   describe('Payables & Supplier Payments', () => {
     it('getSupplierLedgerStatement returns supplier statement', async () => {
-      ;(prisma.supplier.findUnique as jest.Mock).mockResolvedValueOnce({
+      ;(prisma.supplier.findFirst as jest.Mock).mockResolvedValueOnce({
         id: 'sup-1',
         name: 'Pharma Dist Ltd',
         phone: '9123456789',
@@ -278,7 +284,7 @@ describe('Finance Service', () => {
       ;(prisma.supplierLedger.findMany as jest.Mock).mockResolvedValueOnce([])
       ;(prisma.supplierLedger.count as jest.Mock).mockResolvedValueOnce(0)
 
-      const res = await getSupplierLedgerStatement('sup-1')
+      const res = await getSupplierLedgerStatement('sup-1', {}, mockActor)
       expect(res.supplier.name).toBe('Pharma Dist Ltd')
       expect(res.supplier.outstandingBalance).toBe(8500)
     })
@@ -287,6 +293,7 @@ describe('Finance Service', () => {
       ;(prisma.supplier.findUnique as jest.Mock).mockResolvedValueOnce({
         id: 'sup-1',
         name: 'Pharma Dist Ltd',
+        organizationId: 'org-1',
         outstandingBalance: new Prisma.Decimal(8500),
       })
       ;(prisma.payment.create as jest.Mock).mockResolvedValueOnce({

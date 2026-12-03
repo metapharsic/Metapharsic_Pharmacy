@@ -3,12 +3,13 @@ import { NextResponse } from 'next/server'
 
 import { requirePermission } from '@/lib/auth/auth-helpers'
 import { PERMISSIONS } from '@/lib/constants/permissions'
+import prisma from '@/lib/db/prisma'
 import { getCustomerBalanceSummary, getUnpaidInvoicesForCustomer } from '@/lib/vouchers/voucher-service'
 
 // GET /api/vouchers/receipt/unpaid-bills?customerId=...
 export async function GET(req: NextRequest) {
   try {
-    await requirePermission(PERMISSIONS.FINANCE_READ)
+    const user = await requirePermission(PERMISSIONS.FINANCE_READ)
     const customerId = req.nextUrl.searchParams.get('customerId')
 
     if (!customerId) {
@@ -19,6 +20,19 @@ export async function GET(req: NextRequest) {
         },
         { status: 400 }
       )
+    }
+
+    if (!user.isSuperAdmin) {
+      const cust = await prisma.customer.findUnique({
+        where: { id: customerId },
+        select: { organizationId: true },
+      })
+      if (!cust || !user.organizationId || cust.organizationId !== user.organizationId) {
+        return NextResponse.json(
+          { success: false, error: { code: 'FORBIDDEN', message: 'Forbidden: customer belongs to another organization' } },
+          { status: 403 }
+        )
+      }
     }
 
     const [unpaidBills, customerSummary] = await Promise.all([

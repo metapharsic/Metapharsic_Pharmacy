@@ -18,11 +18,11 @@ function errStatus(msg: string) {
 // GET /api/vouchers/receipt
 export async function GET(req: NextRequest) {
   try {
-    await requirePermission(PERMISSIONS.FINANCE_READ)
+    const user = await requirePermission(PERMISSIONS.FINANCE_READ)
     const searchParams = Object.fromEntries(req.nextUrl.searchParams)
     const query = receiptVoucherQuerySchema.parse(searchParams)
 
-    const result = await getReceiptVouchers(query)
+    const result = await getReceiptVouchers(query, user)
 
     return NextResponse.json({
       success: true,

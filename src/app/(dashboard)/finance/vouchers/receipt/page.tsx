@@ -14,6 +14,8 @@ import prisma from '@/lib/db/prisma'
 import { getAccessibleBranches } from '@/lib/inventory/branch-access'
 import { getEligibleReceiptLedgers, getReceiptVouchers } from '@/lib/vouchers/voucher-service'
 
+export const dynamic = 'force-dynamic'
+
 export const metadata: Metadata = {
   title: 'Receipt Voucher (F6) — PharmaCare Accounting',
   description: 'Tally-style double-entry receipt voucher with bill-by-bill FIFO allocation and XML sync',
@@ -49,11 +51,18 @@ export default async function ReceiptVouchersPage() {
       : (tenant?.branchId ?? (tenant?.orgBranchIds?.[0] ?? '__no_such_branch__'))
 
   // Fetch branches, eligible Dr ledgers, customers, and recent vouchers in parallel
+  const customerOrgWhere = session.user.isSuperAdmin
+    ? organizationId
+      ? { organizationId }
+      : {}
+    : { organizationId: organizationId || '__NO_ACCESS__' }
+
   const [accessibleBranches, eligibleLedgers, customers, vouchersResult] = await Promise.all([
     getAccessibleBranches({
       id: session.user.id,
       branchId: session.user.branchId,
       organizationId,
+      isSuperAdmin: session.user.isSuperAdmin,
     }),
     getEligibleReceiptLedgers(
       session.user.branchId ?? undefined,
@@ -62,7 +71,7 @@ export default async function ReceiptVouchersPage() {
     ),
     prisma.customer.findMany({
       where: {
-        ...(organizationId ? { organizationId } : {}),
+        ...customerOrgWhere,
         isActive: true,
       },
       take: 100,

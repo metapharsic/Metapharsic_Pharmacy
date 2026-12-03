@@ -5,6 +5,8 @@ import { getSession } from '@/lib/auth/auth-helpers'
 import { getAccessibleBranches } from '@/lib/inventory/branch-access'
 import { getTallyConfig } from '@/lib/tally/tally-service'
 
+export const dynamic = 'force-dynamic'
+
 export const metadata: Metadata = {
   title: 'Ledger & Accounts Sync',
 }
@@ -30,7 +32,12 @@ export default async function TallyPage() {
 
   const [config, branches] = await Promise.all([
     getTallyConfig(),
-    getAccessibleBranches({ id: session.user.id, branchId: session.user.branchId }),
+    getAccessibleBranches({
+      id: session.user.id,
+      branchId: session.user.branchId,
+      organizationId: session.user.organizationId,
+      isSuperAdmin: session.user.isSuperAdmin,
+    }),
   ])
 
   return (

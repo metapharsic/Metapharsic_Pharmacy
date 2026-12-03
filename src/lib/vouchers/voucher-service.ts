@@ -513,10 +513,20 @@ export async function getReceiptVoucherById(voucherId: string) {
   }
 }
 
+export interface VoucherQueryActor {
+  id: string
+  branchId?: string | null
+  organizationId?: string | null
+  isSuperAdmin?: boolean
+}
+
 /**
  * Query list of receipt vouchers with pagination and filters.
  */
-export async function getReceiptVouchers(query: Partial<ReceiptVoucherQuery> = {}) {
+export async function getReceiptVouchers(
+  query: Partial<ReceiptVoucherQuery> = {},
+  actor?: VoucherQueryActor
+) {
   const page = query.page || 1
   const limit = query.limit || 20
   const skip = (page - 1) * limit
@@ -525,7 +535,16 @@ export async function getReceiptVouchers(query: Partial<ReceiptVoucherQuery> = {
     voucherType: 'RECEIPT',
   }
 
-  if (query.branchId) {
+  if (actor && !actor.isSuperAdmin) {
+    if (query.branchId) {
+      where.branchId = query.branchId
+      where.branch = { organizationId: actor.organizationId || '__NO_ACCESS__' }
+    } else if (actor.branchId) {
+      where.branchId = actor.branchId
+    } else {
+      where.branch = { organizationId: actor.organizationId || '__NO_ACCESS__' }
+    }
+  } else if (query.branchId) {
     where.branchId = query.branchId
   }
 

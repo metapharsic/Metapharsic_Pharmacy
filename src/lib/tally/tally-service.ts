@@ -168,6 +168,13 @@ export async function generateTallyExport(
   const config = await getTallyConfig()
   const branchScope = await resolveBranchScope(actor, query.branchId)
   const targetBranchId = branchScope ?? undefined
+  const scopedOrgId = actor.isSuperAdmin ? (actor.organizationId || undefined) : (actor.organizationId || '__NO_ACCESS__')
+  const branchOrOrgFilter = targetBranchId
+    ? { branchId: targetBranchId }
+    : scopedOrgId
+      ? { branch: { organizationId: scopedOrgId } }
+      : {}
+  const orgFilter = scopedOrgId ? { organizationId: scopedOrgId } : {}
 
   let territoryCode = query.territory || 'SA'
   if (!query.territory && actor.organizationId) {
@@ -200,7 +207,7 @@ export async function generateTallyExport(
     case 'sales': {
       const sales = await prisma.sale.findMany({
         where: {
-          ...(targetBranchId ? { branchId: targetBranchId } : {}),
+          ...branchOrOrgFilter,
           ...(query.startDate || query.endDate ? { saleDate: dateFilter } : {}),
           status: { notIn: ['CANCELLED'] },
         },
@@ -268,7 +275,7 @@ export async function generateTallyExport(
     case 'gstr1': {
       const sales = await prisma.sale.findMany({
         where: {
-          ...(targetBranchId ? { branchId: targetBranchId } : {}),
+          ...branchOrOrgFilter,
           ...(query.startDate || query.endDate ? { saleDate: dateFilter } : {}),
           status: { notIn: ['CANCELLED'] },
         },
@@ -351,7 +358,7 @@ export async function generateTallyExport(
     case 'purchases': {
       const purchases = await prisma.purchase.findMany({
         where: {
-          ...(targetBranchId ? { branchId: targetBranchId } : {}),
+          ...branchOrOrgFilter,
           ...(query.startDate || query.endDate ? { purchaseDate: dateFilter } : {}),
           status: { notIn: ['CANCELLED'] },
         },
@@ -407,7 +414,7 @@ export async function generateTallyExport(
 
     case 'customers': {
       const customers = await prisma.customer.findMany({
-        where: { isActive: true },
+        where: { isActive: true, ...orgFilter },
         orderBy: { name: 'asc' },
         select: {
           id: true,
@@ -466,7 +473,7 @@ export async function generateTallyExport(
 
     case 'suppliers': {
       const suppliers = await prisma.supplier.findMany({
-        where: { isActive: true },
+        where: { isActive: true, ...orgFilter },
         orderBy: { name: 'asc' },
         select: {
           id: true,
@@ -528,7 +535,7 @@ export async function generateTallyExport(
 
     case 'stock_items': {
       const products = await prisma.product.findMany({
-        where: { isActive: true },
+        where: { isActive: true, ...orgFilter },
         orderBy: { name: 'asc' },
         select: {
           id: true,
@@ -600,7 +607,7 @@ export async function generateTallyExport(
       const [sales, purchases] = await Promise.all([
         prisma.sale.findMany({
           where: {
-            ...(targetBranchId ? { branchId: targetBranchId } : {}),
+            ...branchOrOrgFilter,
             ...(query.startDate || query.endDate ? { saleDate: dateFilter } : {}),
             status: { notIn: ['CANCELLED'] },
           },
@@ -637,7 +644,7 @@ export async function generateTallyExport(
         }),
         prisma.purchase.findMany({
           where: {
-            ...(targetBranchId ? { branchId: targetBranchId } : {}),
+            ...branchOrOrgFilter,
             ...(query.startDate || query.endDate ? { purchaseDate: dateFilter } : {}),
             status: { notIn: ['CANCELLED'] },
           },
@@ -708,6 +715,11 @@ export async function generateTallyExport(
     case 'debit_notes': {
       const returns = await prisma.purchaseReturn.findMany({
         where: {
+          ...(targetBranchId
+            ? { purchase: { branchId: targetBranchId } }
+            : scopedOrgId
+              ? { purchase: { branch: { organizationId: scopedOrgId } } }
+              : {}),
           ...(query.startDate || query.endDate ? { returnDate: dateFilter } : {}),
           status: { notIn: ['CANCELLED'] },
         },
@@ -865,7 +877,7 @@ export async function generateTallyExport(
 
     case 'price_lists': {
       const products = await prisma.product.findMany({
-        where: { isActive: true },
+        where: { isActive: true, ...orgFilter },
         select: {
           name: true,
           unitOfMeasure: true,
@@ -1010,7 +1022,7 @@ export async function generateTallyExport(
     }
 
     case 'batch_summary': {
-      const items = await getBatchWiseStockSummary(targetBranchId)
+      const items = await getBatchWiseStockSummary(targetBranchId, actor)
       const totalAmount = items.reduce((sum, b) => sum + b.quantity * b.purchasePrice, 0)
 
       if (requestedFormat === 'csv') {
@@ -1100,11 +1112,24 @@ ${xmlItems}
 
 export async function getBatchWiseStockSummary(
   branchId?: string,
-  _actor?: AuthUser
+  actor?: AuthUser
 ): Promise<BatchSummaryItem[]> {
+  let effectiveBranchId = branchId
+  if (actor) {
+    const resolved = await resolveBranchScope(actor, branchId)
+    effectiveBranchId = resolved ?? undefined
+  }
+  const scopedOrgId = actor?.isSuperAdmin
+    ? (actor.organizationId || undefined)
+    : (actor?.organizationId || '__NO_ACCESS__')
+
   const batches = await prisma.batch.findMany({
     where: {
-      ...(branchId ? { branchId } : {}),
+      ...(effectiveBranchId
+        ? { branchId: effectiveBranchId }
+        : scopedOrgId
+          ? { branch: { organizationId: scopedOrgId } }
+          : {}),
     },
     orderBy: [{ expiryDate: 'asc' }, { batchNumber: 'asc' }],
     include: {

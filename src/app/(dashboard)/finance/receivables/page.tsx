@@ -6,6 +6,8 @@ import { PERMISSIONS } from '@/lib/constants/permissions'
 import { listReceivables } from '@/lib/finance/finance-service'
 import { partyLedgerQuerySchema } from '@/lib/validations/finance'
 
+export const dynamic = 'force-dynamic'
+
 export const metadata: Metadata = { title: 'Receivables' }
 
 export default async function ReceivablesPage() {
@@ -25,7 +27,7 @@ export default async function ReceivablesPage() {
     )
   }
 
-  const result = await listReceivables(partyLedgerQuerySchema.parse({ limit: 100 }))
+  const result = await listReceivables(partyLedgerQuerySchema.parse({ limit: 100 }), session.user)
   const rows: PartyBalanceRow[] = result.data.map((customer) => ({
     id: customer.id,
     name: customer.name,

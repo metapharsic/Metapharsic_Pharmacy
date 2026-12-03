@@ -6,6 +6,8 @@ import { PERMISSIONS } from '@/lib/constants/permissions'
 import { getFinanceSummary, listLedgers } from '@/lib/finance/finance-service'
 import { financeDateRangeSchema, ledgerListQuerySchema } from '@/lib/validations/finance'
 
+export const dynamic = 'force-dynamic'
+
 export const metadata: Metadata = { title: 'Financial Management' }
 
 export default async function FinancialManagementPage() {
