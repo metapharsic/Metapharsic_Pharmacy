@@ -291,6 +291,35 @@ export default function PlatformSuperAdminPage() {
   const [supportBranchId, setSupportBranchId] = useState<string>('')
   const [supportReason, setSupportReason] = useState<string>('')
   const [enteringSupport, setEnteringSupport] = useState<boolean>(false)
+  const [activeSupportCtx, setActiveSupportCtx] = useState<any>(null)
+  const [supportHistoryOpen, setSupportHistoryOpen] = useState<boolean>(false)
+  const [supportHistory, setSupportHistory] = useState<any[]>([])
+  const [loadingSupportHistory, setLoadingSupportHistory] = useState<boolean>(false)
+
+  useEffect(() => {
+    if (status === 'authenticated' && isSuperAdmin) {
+      fetch('/api/platform/support-mode')
+        .then((r) => r.json())
+        .then((j: { active?: boolean; context?: any }) => {
+          if (j.active && j.context) setActiveSupportCtx(j.context)
+        })
+        .catch(() => {})
+    }
+  }, [status, isSuperAdmin])
+
+  const handleOpenSupportHistory = async () => {
+    setSupportHistoryOpen(true)
+    setLoadingSupportHistory(true)
+    try {
+      const res = await fetch('/api/platform/support-mode?history=true')
+      const json = (await res.json()) as { history?: any[] }
+      setSupportHistory(Array.isArray(json.history) ? json.history : [])
+    } catch {
+      setSupportHistory([])
+    } finally {
+      setLoadingSupportHistory(false)
+    }
+  }
 
   const handleOpenSupportView = (org: OrganizationItem) => {
     setSupportTargetOrg(org)
@@ -1025,7 +1054,75 @@ export default function PlatformSuperAdminPage() {
       </div>
 
       {/* ─── TAB: SYSTEM & ACTIVITY MONITORING ─── */}
-      {activeTab === 'monitoring' && <SystemMonitoringPanel />}
+      {activeTab === 'monitoring' && (
+        <div className="space-y-4">
+          {activeSupportCtx?.active && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-xs">
+              <div className="flex items-center gap-2">
+                <ShieldAlert className="h-4 w-4 text-amber-600" />
+                <span>
+                  Active Support View for <strong>{activeSupportCtx.organizationName}</strong>
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <Button size="sm" variant="outline" className="h-7 text-xs" onClick={() => (window.location.href = '/')}>
+                  Return to Store View
+                </Button>
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  className="h-7 text-xs"
+                  onClick={async () => {
+                    await fetch('/api/platform/support-mode', { method: 'DELETE' })
+                    setActiveSupportCtx(null)
+                    window.location.reload()
+                  }}
+                >
+                  Exit Support View
+                </Button>
+              </div>
+            </div>
+          )}
+
+          {orgs.length > 0 && (
+            <Card className="border-border/70">
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm flex items-center gap-2">
+                  <Activity className="h-4 w-4 text-teal-600" />
+                  Fleet Governance &amp; Tenant Health Summary (Metadata Only)
+                </CardTitle>
+                <CardDescription className="text-xs">
+                  Click any status bucket to filter Tenant Chemist Shops without accessing private retail/patient records.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
+                {[
+                  { label: 'Healthy Entities', count: scorecardCounts.healthy, filter: 'HEALTHY', color: 'text-emerald-600 border-emerald-500/30 bg-emerald-500/5' },
+                  { label: 'Expiring ≤15d', count: scorecardCounts.expiring, filter: 'EXPIRING_SOON', color: 'text-amber-600 border-amber-500/30 bg-amber-500/5' },
+                  { label: 'Idle / Unactivated', count: scorecardCounts.idle, filter: 'IDLE', color: 'text-slate-600 border-slate-500/30 bg-slate-500/5' },
+                  { label: 'Locked Staff Alerts', count: scorecardCounts.locked, filter: 'LOCKED', color: 'text-rose-600 border-rose-500/30 bg-rose-500/5' },
+                  { label: 'Suspended / Expired', count: scorecardCounts.issues, filter: 'SUSPENDED_OR_EXPIRED', color: 'text-rose-700 border-rose-500/40 bg-rose-500/10' },
+                ].map((item) => (
+                  <button
+                    key={item.filter}
+                    type="button"
+                    onClick={() => {
+                      setScorecardFilter(item.filter)
+                      setActiveTab('shops')
+                    }}
+                    className={cn('rounded-lg border p-2.5 text-left transition-all hover:scale-[1.01]', item.color)}
+                  >
+                    <div className="text-[11px] font-medium opacity-90">{item.label}</div>
+                    <div className="text-xl font-bold font-mono mt-0.5">{item.count}</div>
+                  </button>
+                ))}
+              </CardContent>
+            </Card>
+          )}
+
+          <SystemMonitoringPanel />
+        </div>
+      )}
 
       {/* ─── TAB: IAM SECURITY POLICY RULES ─── */}
       {activeTab === 'iam' && <IAMPolicyPanel />}
@@ -1256,6 +1353,16 @@ export default function PlatformSuperAdminPage() {
             </div>
 
             <div className="flex items-center gap-2 w-full sm:w-auto">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void handleOpenSupportHistory()}
+                className="h-9 text-xs gap-1.5"
+              >
+                <Shield className="h-3.5 w-3.5 text-amber-600" />
+                Support Audit Log
+              </Button>
               <span className="text-xs text-muted-foreground">Status:</span>
               <Select value={statusFilter} onValueChange={setStatusFilter}>
                 <SelectTrigger className="h-9 w-32 text-xs">
@@ -2510,6 +2617,50 @@ export default function PlatformSuperAdminPage() {
           onSuccess={loadOrganizations}
         />
       )}
+
+      {/* ─── SUPPORT VIEW AUDIT HISTORY DIALOG ─── */}
+      <Dialog open={supportHistoryOpen} onOpenChange={setSupportHistoryOpen}>
+        <DialogContent className="sm:max-w-2xl max-h-[80vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <Shield className="h-4 w-4 text-amber-600" />
+              Audited Support View Trail
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Immutable record of every SuperAdmin Support View entry, branch switch, extension, and exit.
+            </DialogDescription>
+          </DialogHeader>
+          {loadingSupportHistory ? (
+            <div className="py-8 text-center text-xs text-muted-foreground">Loading support audit history...</div>
+          ) : supportHistory.length === 0 ? (
+            <div className="py-8 text-center text-xs text-muted-foreground">No Support View sessions recorded yet.</div>
+          ) : (
+            <div className="space-y-2">
+              {supportHistory.map((item) => (
+                <div key={item.id} className="rounded-lg border p-2.5 text-xs space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <Badge variant="outline" className="font-mono text-[10px]">
+                      {item.action}
+                    </Badge>
+                    <span className="text-[11px] text-muted-foreground font-mono">
+                      {new Date(item.createdAt).toLocaleString()}
+                    </span>
+                  </div>
+                  <div className="text-muted-foreground">
+                    Operator: <span className="font-medium text-foreground">{item.userName}</span> ({item.userEmail})
+                  </div>
+                  {item.newData?.organizationName && (
+                    <div>
+                      Entity: <span className="font-semibold">{String(item.newData.organizationName)}</span>
+                      {item.newData?.reason ? ` · Reason: "${String(item.newData.reason)}"` : ''}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
 
       {/* ─── AUDITED SUPPORT VIEW MODAL ─── */}
       <Dialog

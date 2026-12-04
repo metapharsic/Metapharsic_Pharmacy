@@ -36,7 +36,7 @@ function resolveTerritoryCodeFromOrg(org: { country?: string | null; currency?: 
 
 export const dynamic = 'force-dynamic'
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
     const session = await getSession()
     if (!session?.user) {
@@ -50,11 +50,55 @@ export async function GET() {
           select: { id: true, name: true, code: true },
         })
       : []
+
+    let history: Array<{
+      id: string
+      action: string
+      entityId: string | null
+      createdAt: string
+      userName: string
+      userEmail: string
+      newData: unknown
+    }> = []
+
+    if (req.nextUrl.searchParams.get('history') === 'true') {
+      const superAdmin = await requireSuperAdmin()
+      if (superAdmin) {
+        const logs = await prisma.auditLog.findMany({
+          where: {
+            action: {
+              in: [
+                'SUPERADMIN_SUPPORT_VIEW_START',
+                'SUPERADMIN_SUPPORT_VIEW_BRANCH_SWITCH',
+                'SUPERADMIN_SUPPORT_VIEW_EXTEND',
+                'SUPERADMIN_SUPPORT_VIEW_END',
+              ],
+            },
+          },
+          orderBy: { createdAt: 'desc' },
+          take: 25,
+          include: {
+            user: { select: { name: true, email: true } },
+          },
+        })
+        history = logs.map((l) => ({
+          id: l.id,
+          action: l.action,
+          entityId: l.entityId,
+          createdAt: l.createdAt.toISOString(),
+          userName: l.user?.name || 'SuperAdmin',
+          userEmail: l.user?.email || '',
+          newData: l.newData,
+        }))
+      }
+    }
+
     return NextResponse.json({
       success: true,
       active: Boolean(ctx?.active),
       context: ctx,
       branches,
+      history,
     })
   } catch {
     return NextResponse.json({ success: false, error: 'Failed to inspect support mode' }, { status: 500 })
