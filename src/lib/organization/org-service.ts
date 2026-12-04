@@ -57,52 +57,123 @@ export async function updateOrganization(
   return prisma.organization.update({ where: { id }, data })
 }
 
+export interface ChemistHealthScorecard {
+  activeUsersCount: number
+  totalUsersCount: number
+  lastActiveAt: string | null
+  monthlySalesCount: number
+  prescriptionsCount: number
+  productsCount: number
+  licenseDaysRemaining: number | null
+  healthStatus: 'HEALTHY' | 'IDLE' | 'EXPIRING_SOON' | 'SUSPENDED_OR_EXPIRED'
+}
+
 export async function listAllOrganizations() {
-  return prisma.organization.findMany({
-    orderBy: { createdAt: 'desc' },
-    include: {
-      _count: {
-        select: {
-          users: true,
-          branches: true,
-          products: true,
-        },
-      },
-      branches: {
-        select: {
-          id: true,
-          name: true,
-          code: true,
-          phone: true,
-          city: true,
-          state: true,
-          address: true,
-          pincode: true,
-          isHeadOffice: true,
-          isActive: true,
-        },
-        orderBy: { isHeadOffice: 'desc' },
-      },
-      settings: {
-        select: {
-          key: true,
-          value: true,
-        },
-      },
-      users: {
-        select: {
-          id: true,
-          name: true,
-          email: true,
-          phone: true,
-          isActive: true,
-          userRoles: {
-            include: { role: { select: { name: true, displayName: true } } },
+  const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)
+
+  const [orgs, salesByBranch, rxByBranch] = await Promise.all([
+    prisma.organization.findMany({
+      orderBy: { createdAt: 'desc' },
+      include: {
+        _count: {
+          select: {
+            users: true,
+            branches: true,
+            products: true,
           },
         },
-        orderBy: { createdAt: 'asc' },
+        branches: {
+          select: {
+            id: true,
+            name: true,
+            code: true,
+            phone: true,
+            city: true,
+            state: true,
+            address: true,
+            pincode: true,
+            isHeadOffice: true,
+            isActive: true,
+          },
+          orderBy: { isHeadOffice: 'desc' },
+        },
+        settings: {
+          select: {
+            key: true,
+            value: true,
+          },
+        },
+        users: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+            phone: true,
+            isActive: true,
+            lastLoginAt: true,
+            userRoles: {
+              include: { role: { select: { name: true, displayName: true } } },
+            },
+          },
+          orderBy: { createdAt: 'asc' },
+        },
       },
-    },
+    }),
+    prisma.sale.groupBy({
+      by: ['branchId'],
+      where: {
+        createdAt: { gte: thirtyDaysAgo },
+        status: { not: 'CANCELLED' },
+      },
+      _count: { id: true },
+    }),
+    prisma.prescription.groupBy({
+      by: ['branchId'],
+      _count: { id: true },
+    }),
+  ])
+
+  const salesMap = new Map(salesByBranch.map((r) => [r.branchId, r._count.id]))
+  const rxMap = new Map(rxByBranch.map((r) => [r.branchId, r._count.id]))
+
+  return orgs.map((org) => {
+    const activeUsersCount = org.users.filter((u) => u.isActive).length
+    const totalUsersCount = org._count.users
+    const lastLoginTs = org.users.reduce<number | null>((latest, u) => {
+      if (!u.lastLoginAt) return latest
+      const ts = new Date(u.lastLoginAt).getTime()
+      return latest === null || ts > latest ? ts : latest
+    }, null)
+    const monthlySalesCount = org.branches.reduce((sum, b) => sum + (salesMap.get(b.id) ?? 0), 0)
+    const prescriptionsCount = org.branches.reduce((sum, b) => sum + (rxMap.get(b.id) ?? 0), 0)
+    const licenseDaysRemaining = org.subscriptionExpiresAt
+      ? Math.ceil((new Date(org.subscriptionExpiresAt).getTime() - Date.now()) / (24 * 3600 * 1000))
+      : null
+
+    let healthStatus: ChemistHealthScorecard['healthStatus'] = 'HEALTHY'
+    if (org.status !== 'ACTIVE' || (licenseDaysRemaining !== null && licenseDaysRemaining <= 0)) {
+      healthStatus = 'SUSPENDED_OR_EXPIRED'
+    } else if (licenseDaysRemaining !== null && licenseDaysRemaining <= 15) {
+      healthStatus = 'EXPIRING_SOON'
+    } else if (lastLoginTs === null && monthlySalesCount === 0) {
+      healthStatus = 'IDLE'
+    }
+
+    const healthScorecard: ChemistHealthScorecard = {
+      activeUsersCount,
+      totalUsersCount,
+      lastActiveAt: lastLoginTs ? new Date(lastLoginTs).toISOString() : null,
+      monthlySalesCount,
+      prescriptionsCount,
+      productsCount: org._count.products,
+      licenseDaysRemaining,
+      healthStatus,
+    }
+
+    return {
+      ...org,
+      healthScorecard,
+    }
   })
 }
 

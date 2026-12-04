@@ -55,6 +55,7 @@ import { Button } from '@/components/ui/button'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { ROUTES } from '@/lib/constants/routes'
 import { useI18n } from '@/lib/i18n/i18n-context'
+import type { SupportSessionContext } from '@/lib/auth/support-session'
 import { cn } from '@/lib/utils/cn'
 
 type BadgeVariant = 'default' | 'rose' | 'amber' | 'teal'
@@ -620,7 +621,7 @@ function NavItemComponent({ item, depth = 0 }: { item: NavItem; depth?: number }
   )
 }
 
-export function Sidebar() {
+export function Sidebar({ supportContext }: { supportContext?: SupportSessionContext | null } = {}) {
   const { data: session, status } = useSession()
   const { t, locale } = useI18n()
   const [stats, setStats] = useState<SidebarStatsData | null>(null)
@@ -729,7 +730,8 @@ export function Sidebar() {
   const userRoles = session?.user?.roles ?? []
   const userPermissions = session?.user?.permissions ?? []
   const isOwner = userRoles.includes('owner')
-  const isSuperAdmin = Boolean(session?.user?.isSuperAdmin)
+  const isInSupportMode = Boolean(supportContext?.active)
+  const isSuperAdmin = Boolean(session?.user?.isSuperAdmin) && !isInSupportMode
 
   const hasAccess = (perm?: string, mod?: string) => {
     if (!mounted) return true
@@ -862,7 +864,7 @@ export function Sidebar() {
 
       {/* User Section & Station Information */}
       <div className="border-t border-border/70 p-3 bg-muted/20">
-        {session?.user?.isSuperAdmin && (
+        {isSuperAdmin && (
           <div className="mb-2 p-2 rounded-lg border border-amber-500/40 bg-amber-500/10 text-xs font-semibold text-amber-800 dark:text-amber-300 flex items-center gap-2">
             <Shield className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
             <div className="min-w-0">
@@ -880,7 +882,7 @@ export function Sidebar() {
           <div
             className={cn(
               'flex h-8 w-8 shrink-0 items-center justify-center rounded-lg font-semibold text-xs',
-              session?.user?.isSuperAdmin
+              isSuperAdmin
                 ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-200'
                 : 'bg-teal-100 text-teal-800 dark:bg-teal-900/60 dark:text-teal-200'
             )}
@@ -894,9 +896,11 @@ export function Sidebar() {
               </p>
             </div>
             <p className="truncate text-[10px] text-muted-foreground">
-              {session?.user?.isSuperAdmin
-                ? (locale === 'ar' ? 'المشرف العام السيادي' : 'Global Root Administrator')
-                : `${translateRole(roleLabel)} • ${session?.user?.organization?.name ?? (locale === 'ar' ? 'المستودع الرئيسي' : 'Main Dispensary')}`}
+              {isInSupportMode
+                ? `Support View • ${supportContext?.organizationName}`
+                : isSuperAdmin
+                  ? (locale === 'ar' ? 'المشرف العام السيادي' : 'Global Root Administrator')
+                  : `${translateRole(roleLabel)} • ${session?.user?.organization?.name ?? (locale === 'ar' ? 'المستودع الرئيسي' : 'Main Dispensary')}`}
             </p>
           </div>
         </div>

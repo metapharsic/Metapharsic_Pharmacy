@@ -1,4 +1,5 @@
 import { cache as reactCache } from 'react'
+import { cookies } from 'next/headers'
 import { getServerSession, type Session } from 'next-auth'
 
 const cache = typeof reactCache === 'function' ? reactCache : (<T extends (...args: any[]) => any>(fn: T): T => fn)
@@ -8,6 +9,7 @@ import { PERMISSIONS } from '@/lib/constants/permissions'
 import prisma from '@/lib/db/prisma'
 
 import { authOptions } from './auth-config'
+import { SUPPORT_MODE_COOKIE, verifySupportContext } from './support-session'
 
 export type AuthUser = Session['user']
 
@@ -51,6 +53,23 @@ export const getSession = cache(async (): Promise<Session | null> => {
   }
   if (user.branchId !== undefined) {
     session.user.branchId = user.branchId
+  }
+
+  if (user.isSuperAdmin) {
+    try {
+      const cookieStore = await cookies()
+      const rawSupportCookie = cookieStore.get(SUPPORT_MODE_COOKIE)?.value
+      const supportCtx = verifySupportContext(rawSupportCookie, user.id)
+      if (supportCtx) {
+        session.user.isSuperAdmin = false
+        session.user.organizationId = supportCtx.organizationId
+        session.user.branchId = supportCtx.branchId
+        session.user.territoryCode = supportCtx.territoryCode
+        session.user.supportContext = supportCtx
+      }
+    } catch {
+      // Non-request context (e.g. unit tests without Next.js cookies())
+    }
   }
 
   return session
@@ -104,8 +123,18 @@ export async function requireSuperAdmin(): Promise<Session['user']> {
   if (!session?.user) {
     throw new Error('Unauthorized')
   }
-  if (!session.user.isSuperAdmin && !session.user.roles?.includes('super_admin')) {
+  const hasSupportOriginal = Boolean(session.user.supportContext?.originalSuperAdminId)
+  if (!session.user.isSuperAdmin && !session.user.roles?.includes('super_admin') && !hasSupportOriginal) {
     throw new Error('Forbidden: requires Platform Super-Admin privileges')
+  }
+  if (hasSupportOriginal) {
+    const dbUser = await prisma.user.findUnique({
+      where: { id: session.user.id },
+      select: { isSuperAdmin: true, isActive: true },
+    })
+    if (!dbUser?.isActive || !dbUser.isSuperAdmin) {
+      throw new Error('Forbidden: requires Platform Super-Admin privileges')
+    }
   }
   return session.user
 }

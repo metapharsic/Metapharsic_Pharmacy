@@ -2,6 +2,8 @@
 import type { DefaultSession, DefaultUser } from 'next-auth'
 import type { DefaultJWT } from 'next-auth/jwt'
 
+import type { SupportSessionContext } from './support-session'
+
 export interface SessionOrganization {
   id: string
   name: string
@@ -44,6 +46,7 @@ declare module 'next-auth' {
       organizationId: string | null
       organization?: SessionOrganization | null
       isSuperAdmin?: boolean
+      supportContext?: SupportSessionContext | null
     }
   }
 

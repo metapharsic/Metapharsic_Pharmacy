@@ -135,6 +135,16 @@ interface OrganizationItem {
     products: number
     branches: number
   }
+  healthScorecard?: {
+    activeUsersCount: number
+    totalUsersCount: number
+    lastActiveAt: string | null
+    monthlySalesCount: number
+    prescriptionsCount: number
+    productsCount: number
+    licenseDaysRemaining: number | null
+    healthStatus: 'HEALTHY' | 'IDLE' | 'EXPIRING_SOON' | 'SUSPENDED_OR_EXPIRED'
+  }
 }
 
 interface GlobalMedicineItem {
@@ -269,6 +279,55 @@ export default function PlatformSuperAdminPage() {
       shopName: org.name,
     })
     setResetChemistPassOpen(true)
+  }
+
+  // Support View modal state
+  const [supportTargetOrg, setSupportTargetOrg] = useState<OrganizationItem | null>(null)
+  const [supportReason, setSupportReason] = useState<string>('')
+  const [enteringSupport, setEnteringSupport] = useState<boolean>(false)
+
+  const handleOpenSupportView = (org: OrganizationItem) => {
+    setSupportTargetOrg(org)
+    setSupportReason('')
+  }
+
+  const handleConfirmSupportView = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!supportTargetOrg) return
+    if (supportReason.trim().length < 5) {
+      toast.error({
+        title: 'Audit Reason Required',
+        description: 'Please enter at least 5 characters explaining why you are entering Support View.',
+      })
+      return
+    }
+    setEnteringSupport(true)
+    try {
+      const res = await fetch('/api/platform/support-mode', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          organizationId: supportTargetOrg.id,
+          reason: supportReason.trim(),
+        }),
+      })
+      const json = (await res.json()) as { success?: boolean; error?: string }
+      if (!res.ok || !json.success) {
+        throw new Error(json.error || 'Failed to enter Support View')
+      }
+      toast.success({
+        title: 'Audited Support View Activated',
+        description: `Scoping session to ${supportTargetOrg.name}.`,
+      })
+      window.location.href = '/'
+    } catch (err) {
+      toast.error({
+        title: 'Support View Failed',
+        description: err instanceof Error ? err.message : 'Unable to start support view',
+      })
+    } finally {
+      setEnteringSupport(false)
+    }
   }
 
   // Onboard modal state
@@ -1308,6 +1367,61 @@ export default function PlatformSuperAdminPage() {
                         </div>
                       </div>
 
+                      {/* Per-Chemist Health Scorecard (Metadata Only) */}
+                      {org.healthScorecard && (
+                        <div className="rounded-md border border-border/60 bg-background/60 p-2.5 space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
+                              <Activity className="h-3 w-3 text-teal-600" />
+                              Health Scorecard
+                            </span>
+                            <Badge
+                              variant="outline"
+                              className={cn(
+                                'text-[9px] font-mono uppercase px-1.5 py-0',
+                                org.healthScorecard.healthStatus === 'HEALTHY'
+                                  ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                                  : org.healthScorecard.healthStatus === 'EXPIRING_SOON'
+                                    ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                                    : org.healthScorecard.healthStatus === 'IDLE'
+                                      ? 'border-slate-500/40 bg-slate-500/10 text-slate-600 dark:text-slate-300'
+                                      : 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-400'
+                              )}
+                            >
+                              {org.healthScorecard.healthStatus.replace(/_/g, ' ')}
+                            </Badge>
+                          </div>
+                          <div className="grid grid-cols-2 gap-x-2 gap-y-1 text-[10px]">
+                            <div className="flex justify-between">
+                              <span className="text-muted-foreground">Active Staff:</span>
+                              <span className="font-mono font-semibold">
+                                {org.healthScorecard.activeUsersCount}/{org.healthScorecard.totalUsersCount}
+                              </span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span className="text-muted-foreground">30d Bills:</span>
+                              <span className="font-mono font-semibold">
+                                {org.healthScorecard.monthlySalesCount}
+                              </span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span className="text-muted-foreground">Products:</span>
+                              <span className="font-mono font-semibold">
+                                {org.healthScorecard.productsCount}
+                              </span>
+                            </div>
+                            <div className="flex justify-between">
+                              <span className="text-muted-foreground">Last Active:</span>
+                              <span className="font-mono font-medium">
+                                {org.healthScorecard.lastActiveAt
+                                  ? new Date(org.healthScorecard.lastActiveAt).toLocaleDateString()
+                                  : 'Never'}
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+                      )}
+
                       {/* Staff Roster Preview */}
                       {org.users && org.users.length > 0 && (
                         <div className="space-y-1">
@@ -1333,6 +1447,17 @@ export default function PlatformSuperAdminPage() {
 
                       {/* Control Actions */}
                       <div className="pt-2 border-t flex flex-wrap items-center justify-between gap-1.5">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => handleOpenSupportView(org)}
+                          className="h-7 text-[11px] gap-1 text-indigo-700 dark:text-indigo-300 border-indigo-500/30 hover:bg-indigo-500/10 font-semibold"
+                          title="Enter audited Support View scoped strictly to this chemist shop"
+                        >
+                          <Eye className="h-3 w-3" />
+                          Support View
+                        </Button>
+
                         <Button
                           variant="outline"
                           size="sm"
@@ -2299,6 +2424,61 @@ export default function PlatformSuperAdminPage() {
           onSuccess={loadOrganizations}
         />
       )}
+
+      {/* ─── AUDITED SUPPORT VIEW MODAL ─── */}
+      <Dialog
+        open={Boolean(supportTargetOrg)}
+        onOpenChange={(open) => {
+          if (!open) setSupportTargetOrg(null)
+        }}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-base">
+              <ShieldAlert className="h-4 w-4 text-amber-600" />
+              Enter Audited Support View
+            </DialogTitle>
+            <DialogDescription className="text-xs">
+              Temporarily scope your session to{' '}
+              <span className="font-semibold text-foreground">{supportTargetOrg?.name}</span> for
+              troubleshooting (30-minute auto-expiry, logged in Security Audit Logs).
+            </DialogDescription>
+          </DialogHeader>
+          <form onSubmit={handleConfirmSupportView} className="space-y-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="supportReason" className="text-xs font-semibold">
+                Support Ticket / Audit Reason *
+              </Label>
+              <Input
+                id="supportReason"
+                placeholder="e.g. Investigating VAT configuration or POS printer issue (#1042)"
+                value={supportReason}
+                onChange={(e) => setSupportReason(e.target.value)}
+                required
+                minLength={5}
+              />
+            </div>
+            <DialogFooter>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setSupportTargetOrg(null)}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                size="sm"
+                disabled={enteringSupport || supportReason.trim().length < 5}
+                className="bg-amber-600 hover:bg-amber-700 text-white"
+              >
+                {enteringSupport ? 'Activating...' : 'Enter Support View'}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
     </div>
   )
 }

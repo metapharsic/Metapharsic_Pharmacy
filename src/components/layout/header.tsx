@@ -14,10 +14,12 @@ import { useDatabaseBackup } from '@/components/shared/database-backup-provider'
 import { LanguageToggle } from '@/components/shared/language-toggle'
 import { NotificationPopover } from '@/components/layout/notification-popover'
 import { useI18n } from '@/lib/i18n/i18n-context'
+import type { SupportSessionContext } from '@/lib/auth/support-session'
 import { cn } from '@/lib/utils/cn'
 
-export function Header() {
+export function Header({ supportContext }: { supportContext?: SupportSessionContext | null } = {}) {
   const { data: session } = useSession()
+  const showSuperAdminChrome = Boolean(session?.user?.isSuperAdmin) && !supportContext?.active
   const { openShortcuts } = useShortcuts()
   const { openBackup } = useDatabaseBackup()
   const { t, locale, dir, isAr } = useI18n()
@@ -94,7 +96,7 @@ export function Header() {
     <header className="flex h-16 shrink-0 items-center justify-between border-b border-border/70 bg-card px-6 select-none shadow-subtle">
       {/* Left Station Metadata */}
       <div className="flex items-center gap-3">
-        {session?.user?.isSuperAdmin ? (
+        {showSuperAdminChrome ? (
           <>
             {/* AWS Root Control Plane Pill */}
             <div className="flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1 text-xs text-amber-800 dark:text-amber-300">
@@ -178,7 +180,7 @@ export function Header() {
         </div>
 
         {/* Action Button: Multi-Thread Telemetry for SuperAdmin vs POS Fast-Key for Normal Dispensaries */}
-        {session?.user?.isSuperAdmin ? (
+        {showSuperAdminChrome ? (
           <Button
             asChild
             size="sm"
