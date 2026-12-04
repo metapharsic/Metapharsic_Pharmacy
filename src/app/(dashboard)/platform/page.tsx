@@ -138,11 +138,15 @@ interface OrganizationItem {
   healthScorecard?: {
     activeUsersCount: number
     totalUsersCount: number
+    lockedUsersCount: number
+    activeBranchesCount: number
     lastActiveAt: string | null
     monthlySalesCount: number
+    monthlyAuditCount: number
     prescriptionsCount: number
     productsCount: number
     licenseDaysRemaining: number | null
+    healthScore: number
     healthStatus: 'HEALTHY' | 'IDLE' | 'EXPIRING_SOON' | 'SUSPENDED_OR_EXPIRED'
   }
 }
@@ -195,6 +199,7 @@ export default function PlatformSuperAdminPage() {
   const [loading, setLoading] = useState<boolean>(true)
   const [searchTerm, setSearchTerm] = useState<string>('')
   const [statusFilter, setStatusFilter] = useState<string>('ALL')
+  const [scorecardFilter, setScorecardFilter] = useState<string>('ALL')
 
   // Financial Analytics state
   const [analytics, setAnalytics] = useState<PlatformAnalyticsData | null>(null)
@@ -283,11 +288,14 @@ export default function PlatformSuperAdminPage() {
 
   // Support View modal state
   const [supportTargetOrg, setSupportTargetOrg] = useState<OrganizationItem | null>(null)
+  const [supportBranchId, setSupportBranchId] = useState<string>('')
   const [supportReason, setSupportReason] = useState<string>('')
   const [enteringSupport, setEnteringSupport] = useState<boolean>(false)
 
   const handleOpenSupportView = (org: OrganizationItem) => {
     setSupportTargetOrg(org)
+    const defaultBranch = org.branches.find((b) => b.isHeadOffice) || org.branches[0]
+    setSupportBranchId(defaultBranch?.id || '')
     setSupportReason('')
   }
 
@@ -308,6 +316,7 @@ export default function PlatformSuperAdminPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           organizationId: supportTargetOrg.id,
+          branchId: supportBranchId || undefined,
           reason: supportReason.trim(),
         }),
       })
@@ -542,6 +551,24 @@ export default function PlatformSuperAdminPage() {
     }
   }, [selectedChemist?.organizationId])
 
+  const scorecardCounts = useMemo(() => {
+    let healthy = 0
+    let idle = 0
+    let expiring = 0
+    let issues = 0
+    let locked = 0
+    for (const o of orgs) {
+      const hs = o.healthScorecard
+      if (!hs) continue
+      if (hs.healthStatus === 'HEALTHY') healthy++
+      else if (hs.healthStatus === 'IDLE') idle++
+      else if (hs.healthStatus === 'EXPIRING_SOON') expiring++
+      else issues++
+      if (hs.lockedUsersCount > 0) locked++
+    }
+    return { total: orgs.length, healthy, idle, expiring, issues, locked }
+  }, [orgs])
+
   const filteredOrgs = useMemo(() => {
     return orgs.filter((org) => {
       const matchesSearch =
@@ -550,9 +577,13 @@ export default function PlatformSuperAdminPage() {
         org.code.toLowerCase().includes(searchTerm.toLowerCase()) ||
         (org.ownerUser?.email || '').toLowerCase().includes(searchTerm.toLowerCase())
       const matchesStatus = statusFilter === 'ALL' || org.status === statusFilter
-      return matchesSearch && matchesStatus
+      const hs = org.healthScorecard
+      const matchesScorecard =
+        scorecardFilter === 'ALL' ||
+        (scorecardFilter === 'LOCKED' ? (hs?.lockedUsersCount ?? 0) > 0 : hs?.healthStatus === scorecardFilter)
+      return matchesSearch && matchesStatus && matchesScorecard
     })
-  }, [orgs, searchTerm, statusFilter])
+  }, [orgs, searchTerm, statusFilter, scorecardFilter])
 
   const filteredChemists = useMemo(() => {
     if (!analytics?.chemists) return []
@@ -1240,6 +1271,34 @@ export default function PlatformSuperAdminPage() {
             </div>
           </div>
 
+          {/* Governance Health Filter Strip */}
+          {!loading && orgs.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[
+                { key: 'ALL', label: `All Entities (${scorecardCounts.total})` },
+                { key: 'HEALTHY', label: `Healthy (${scorecardCounts.healthy})` },
+                { key: 'EXPIRING_SOON', label: `Expiring ≤15d (${scorecardCounts.expiring})` },
+                { key: 'IDLE', label: `Idle (${scorecardCounts.idle})` },
+                { key: 'LOCKED', label: `Locked Staff (${scorecardCounts.locked})` },
+                { key: 'SUSPENDED_OR_EXPIRED', label: `Suspended/Expired (${scorecardCounts.issues})` },
+              ].map((pill) => (
+                <button
+                  key={pill.key}
+                  type="button"
+                  onClick={() => setScorecardFilter(pill.key)}
+                  className={cn(
+                    'rounded-full border px-2.5 py-1 text-[11px] font-medium transition-colors',
+                    scorecardFilter === pill.key
+                      ? 'border-teal-600 bg-teal-600/15 text-teal-800 dark:text-teal-200 font-semibold'
+                      : 'border-border/60 bg-muted/30 text-muted-foreground hover:bg-muted'
+                  )}
+                >
+                  {pill.label}
+                </button>
+              ))}
+            </div>
+          )}
+
           {loading ? (
             <div className="py-12 text-center text-sm text-muted-foreground flex flex-col items-center justify-center gap-2">
               <RefreshCw className="h-6 w-6 animate-spin text-primary" />
@@ -1369,11 +1428,11 @@ export default function PlatformSuperAdminPage() {
 
                       {/* Per-Chemist Health Scorecard (Metadata Only) */}
                       {org.healthScorecard && (
-                        <div className="rounded-md border border-border/60 bg-background/60 p-2.5 space-y-1.5">
-                          <div className="flex items-center justify-between">
+                        <div className="rounded-md border border-border/60 bg-background/60 p-2.5 space-y-2">
+                          <div className="flex items-center justify-between gap-2">
                             <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
                               <Activity className="h-3 w-3 text-teal-600" />
-                              Health Scorecard
+                              Health ({org.healthScorecard.healthScore}/100)
                             </span>
                             <Badge
                               variant="outline"
@@ -1391,6 +1450,19 @@ export default function PlatformSuperAdminPage() {
                               {org.healthScorecard.healthStatus.replace(/_/g, ' ')}
                             </Badge>
                           </div>
+                          <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                            <div
+                              className={cn(
+                                'h-full transition-all',
+                                org.healthScorecard.healthScore >= 80
+                                  ? 'bg-emerald-500'
+                                  : org.healthScorecard.healthScore >= 50
+                                    ? 'bg-amber-500'
+                                    : 'bg-rose-500'
+                              )}
+                              style={{ width: `${org.healthScorecard.healthScore}%` }}
+                            />
+                          </div>
                           <div className="grid grid-cols-2 gap-x-2 gap-y-1 text-[10px]">
                             <div className="flex justify-between">
                               <span className="text-muted-foreground">Active Staff:</span>
@@ -1405,9 +1477,9 @@ export default function PlatformSuperAdminPage() {
                               </span>
                             </div>
                             <div className="flex justify-between">
-                              <span className="text-muted-foreground">Products:</span>
+                              <span className="text-muted-foreground">30d Audits:</span>
                               <span className="font-mono font-semibold">
-                                {org.healthScorecard.productsCount}
+                                {org.healthScorecard.monthlyAuditCount}
                               </span>
                             </div>
                             <div className="flex justify-between">
@@ -1419,6 +1491,20 @@ export default function PlatformSuperAdminPage() {
                               </span>
                             </div>
                           </div>
+                          {org.healthScorecard.lockedUsersCount > 0 && (
+                            <div className="flex items-center justify-between rounded bg-rose-500/10 px-2 py-1 text-[10px] text-rose-700 dark:text-rose-300 border border-rose-500/30">
+                              <span className="font-semibold">
+                                {org.healthScorecard.lockedUsersCount} locked/flagged staff
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => setActiveTab('users')}
+                                className="underline font-semibold hover:text-rose-900 dark:hover:text-rose-100"
+                              >
+                                Review
+                              </button>
+                            </div>
+                          )}
                         </div>
                       )}
 
@@ -2445,6 +2531,43 @@ export default function PlatformSuperAdminPage() {
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleConfirmSupportView} className="space-y-4">
+            {supportTargetOrg && supportTargetOrg.branches.length > 1 && (
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold">Target Branch</Label>
+                <Select value={supportBranchId} onValueChange={setSupportBranchId}>
+                  <SelectTrigger className="h-9 text-xs">
+                    <SelectValue placeholder="Select branch" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {supportTargetOrg.branches.map((b) => (
+                      <SelectItem key={b.id} value={b.id} className="text-xs">
+                        {b.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold">Quick Reason Presets</Label>
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  'VAT / GST tax setup check',
+                  'POS / billing troubleshooting',
+                  'Inventory & batch audit check',
+                  'Staff permissions / onboarding verify',
+                ].map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setSupportReason(preset)}
+                    className="rounded-md border border-border/70 bg-muted/40 px-2 py-1 text-[11px] hover:bg-muted"
+                  >
+                    {preset}
+                  </button>
+                ))}
+              </div>
+            </div>
             <div className="space-y-1.5">
               <Label htmlFor="supportReason" className="text-xs font-semibold">
                 Support Ticket / Audit Reason *

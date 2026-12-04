@@ -60,18 +60,23 @@ export async function updateOrganization(
 export interface ChemistHealthScorecard {
   activeUsersCount: number
   totalUsersCount: number
+  lockedUsersCount: number
+  activeBranchesCount: number
   lastActiveAt: string | null
   monthlySalesCount: number
+  monthlyAuditCount: number
   prescriptionsCount: number
   productsCount: number
   licenseDaysRemaining: number | null
+  healthScore: number
   healthStatus: 'HEALTHY' | 'IDLE' | 'EXPIRING_SOON' | 'SUSPENDED_OR_EXPIRED'
 }
 
 export async function listAllOrganizations() {
   const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000)
+  const now = new Date()
 
-  const [orgs, salesByBranch, rxByBranch] = await Promise.all([
+  const [orgs, salesByBranch, rxByBranch, auditsByUser] = await Promise.all([
     prisma.organization.findMany({
       orderBy: { createdAt: 'desc' },
       include: {
@@ -111,6 +116,8 @@ export async function listAllOrganizations() {
             phone: true,
             isActive: true,
             lastLoginAt: true,
+            failedLoginCount: true,
+            lockedUntil: true,
             userRoles: {
               include: { role: { select: { name: true, displayName: true } } },
             },
@@ -131,20 +138,38 @@ export async function listAllOrganizations() {
       by: ['branchId'],
       _count: { id: true },
     }),
+    prisma.auditLog.groupBy({
+      by: ['userId'],
+      where: {
+        createdAt: { gte: thirtyDaysAgo },
+        userId: { not: null },
+      },
+      _count: { id: true },
+    }),
   ])
 
   const salesMap = new Map(salesByBranch.map((r) => [r.branchId, r._count.id]))
   const rxMap = new Map(rxByBranch.map((r) => [r.branchId, r._count.id]))
+  const auditUserMap = new Map(
+    auditsByUser
+      .filter((r): r is { userId: string; _count: { id: number } } => Boolean(r.userId))
+      .map((r) => [r.userId, r._count.id])
+  )
 
   return orgs.map((org) => {
     const activeUsersCount = org.users.filter((u) => u.isActive).length
     const totalUsersCount = org._count.users
+    const lockedUsersCount = org.users.filter(
+      (u) => (u.lockedUntil && new Date(u.lockedUntil) > now) || (u.failedLoginCount ?? 0) >= 5
+    ).length
+    const activeBranchesCount = org.branches.filter((b) => b.isActive).length
     const lastLoginTs = org.users.reduce<number | null>((latest, u) => {
       if (!u.lastLoginAt) return latest
       const ts = new Date(u.lastLoginAt).getTime()
       return latest === null || ts > latest ? ts : latest
     }, null)
     const monthlySalesCount = org.branches.reduce((sum, b) => sum + (salesMap.get(b.id) ?? 0), 0)
+    const monthlyAuditCount = org.users.reduce((sum, u) => sum + (auditUserMap.get(u.id) ?? 0), 0)
     const prescriptionsCount = org.branches.reduce((sum, b) => sum + (rxMap.get(b.id) ?? 0), 0)
     const licenseDaysRemaining = org.subscriptionExpiresAt
       ? Math.ceil((new Date(org.subscriptionExpiresAt).getTime() - Date.now()) / (24 * 3600 * 1000))
@@ -159,14 +184,27 @@ export async function listAllOrganizations() {
       healthStatus = 'IDLE'
     }
 
+    let healthScore = 100
+    if (healthStatus === 'SUSPENDED_OR_EXPIRED') healthScore -= 60
+    else if (healthStatus === 'EXPIRING_SOON') healthScore -= 25
+    else if (healthStatus === 'IDLE') healthScore -= 20
+    if (activeUsersCount === 0) healthScore -= 20
+    if (lockedUsersCount > 0) healthScore -= Math.min(20, lockedUsersCount * 10)
+    if (activeBranchesCount === 0) healthScore -= 15
+    healthScore = Math.max(0, Math.min(100, healthScore))
+
     const healthScorecard: ChemistHealthScorecard = {
       activeUsersCount,
       totalUsersCount,
+      lockedUsersCount,
+      activeBranchesCount,
       lastActiveAt: lastLoginTs ? new Date(lastLoginTs).toISOString() : null,
       monthlySalesCount,
+      monthlyAuditCount,
       prescriptionsCount,
       productsCount: org._count.products,
       licenseDaysRemaining,
+      healthScore,
       healthStatus,
     }
 

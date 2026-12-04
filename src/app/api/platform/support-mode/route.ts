@@ -17,6 +17,11 @@ const enterSupportSchema = z.object({
   reason: z.string().trim().min(5, 'Please enter a brief support reason (at least 5 characters)').max(300),
 })
 
+const updateSupportSchema = z.object({
+  branchId: z.string().optional(),
+  extendMinutes: z.number().int().min(5).max(30).optional(),
+})
+
 function resolveTerritoryCodeFromOrg(org: { country?: string | null; currency?: string | null }): string {
   const cur = (org.currency || '').toUpperCase()
   const ctry = (org.country || '').toLowerCase()
@@ -37,10 +42,19 @@ export async function GET() {
     if (!session?.user) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 })
     }
+    const ctx = session.user.supportContext ?? null
+    const branches = ctx?.organizationId
+      ? await prisma.branch.findMany({
+          where: { organizationId: ctx.organizationId, isActive: true },
+          orderBy: [{ isHeadOffice: 'desc' }, { name: 'asc' }],
+          select: { id: true, name: true, code: true },
+        })
+      : []
     return NextResponse.json({
       success: true,
-      active: Boolean(session.user.supportContext?.active),
-      context: session.user.supportContext ?? null,
+      active: Boolean(ctx?.active),
+      context: ctx,
+      branches,
     })
   } catch {
     return NextResponse.json({ success: false, error: 'Failed to inspect support mode' }, { status: 500 })
@@ -137,6 +151,78 @@ export async function POST(req: NextRequest) {
       )
     }
     const message = err instanceof Error ? err.message : 'Failed to start support mode'
+    const status = message === 'Unauthorized' ? 401 : message.startsWith('Forbidden') ? 403 : 500
+    return NextResponse.json({ success: false, error: message }, { status })
+  }
+}
+
+export async function PATCH(req: NextRequest) {
+  try {
+    const superAdmin = await requireSuperAdmin()
+    const current = superAdmin.supportContext
+    if (!current?.active) {
+      return NextResponse.json({ success: false, error: 'No active Support View session' }, { status: 400 })
+    }
+
+    const body: unknown = await req.json()
+    const input = updateSupportSchema.parse(body)
+
+    let nextBranchId = current.branchId
+    if (input.branchId) {
+      const branch = await prisma.branch.findFirst({
+        where: { id: input.branchId, organizationId: current.organizationId, isActive: true },
+        select: { id: true },
+      })
+      if (!branch) {
+        return NextResponse.json({ success: false, error: 'Branch not found in supported organization' }, { status: 400 })
+      }
+      nextBranchId = branch.id
+    }
+
+    const nextExpiresAt = input.extendMinutes
+      ? Math.min(Date.now() + SUPPORT_MODE_TTL_MS, current.expiresAt + input.extendMinutes * 60 * 1000)
+      : current.expiresAt
+
+    const updated: SupportSessionContext = {
+      ...current,
+      branchId: nextBranchId,
+      expiresAt: nextExpiresAt,
+    }
+
+    try {
+      await prisma.auditLog.create({
+        data: {
+          userId: superAdmin.id,
+          action: input.branchId ? 'SUPERADMIN_SUPPORT_VIEW_BRANCH_SWITCH' : 'SUPERADMIN_SUPPORT_VIEW_EXTEND',
+          entity: 'Organization',
+          entityId: current.organizationId,
+          newData: {
+            branchId: nextBranchId,
+            expiresAt: new Date(nextExpiresAt).toISOString(),
+          },
+          metadata: { source: 'PLATFORM_SUPPORT_MODE' },
+        },
+      })
+    } catch {
+      // Non-blocking audit write
+    }
+
+    const token = signSupportContext(updated)
+    const ttlSec = Math.max(60, Math.floor((nextExpiresAt - Date.now()) / 1000))
+    const res = NextResponse.json({ success: true, context: updated })
+    res.cookies.set(SUPPORT_MODE_COOKIE, token, {
+      httpOnly: true,
+      sameSite: 'lax',
+      path: '/',
+      secure: process.env.NODE_ENV === 'production',
+      maxAge: ttlSec,
+    })
+    return res
+  } catch (err) {
+    if (err instanceof z.ZodError) {
+      return NextResponse.json({ success: false, error: err.errors[0]?.message || 'Invalid update' }, { status: 400 })
+    }
+    const message = err instanceof Error ? err.message : 'Failed to update support view'
     const status = message === 'Unauthorized' ? 401 : message.startsWith('Forbidden') ? 403 : 500
     return NextResponse.json({ success: false, error: message }, { status })
   }
