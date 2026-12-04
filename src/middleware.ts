@@ -1,8 +1,55 @@
 import { NextResponse } from 'next/server'
 import { withAuth } from 'next-auth/middleware'
 
+const SUPPORT_MODE_COOKIE = 'mpharm_support_ctx'
+
+async function hasValidSupportCookie(
+  rawCookie: string | undefined,
+  superAdminId: string | undefined
+): Promise<boolean> {
+  if (!rawCookie || !superAdminId) return false
+  const parts = rawCookie.split('.')
+  if (parts.length !== 2) return false
+  const [data, sig] = parts
+  if (!data || !sig) return false
+
+  try {
+    const secret =
+      process.env.NEXTAUTH_SECRET || process.env.AUTH_SECRET || 'metapharsic-support-fallback-secret'
+    const enc = new TextEncoder()
+    const key = await crypto.subtle.importKey(
+      'raw',
+      enc.encode(secret),
+      { name: 'HMAC', hash: 'SHA-256' },
+      false,
+      ['sign']
+    )
+    const mac = await crypto.subtle.sign('HMAC', key, enc.encode(data))
+    const bytes = new Uint8Array(mac)
+    let bin = ''
+    for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i])
+    const expectedSig = btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+    if (sig !== expectedSig) return false
+
+    const padded = data.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((data.length + 3) % 4)
+    const payload = JSON.parse(atob(padded)) as {
+      active?: boolean
+      originalSuperAdminId?: string
+      expiresAt?: number
+    }
+    return Boolean(
+      payload?.active &&
+        payload.originalSuperAdminId === superAdminId &&
+        typeof payload.expiresAt === 'number' &&
+        payload.expiresAt > Date.now()
+    )
+  } catch {
+    return false
+  }
+}
+
 export default withAuth(
-  function middleware(req) {
+  async function middleware(req) {
     const { pathname } = req.nextUrl
     const token = req.nextauth.token
 
@@ -18,10 +65,16 @@ export default withAuth(
       }
     }
 
-    // 2. Prevent SuperAdmin from being routed to retail chemist POS pages;
-    // SuperAdmin belongs strictly in the Platform Control Plane
+    // 2. Prevent SuperAdmin from being routed to retail chemist POS pages unless in audited Support View;
+    // Otherwise SuperAdmin belongs strictly in the Platform Control Plane
     if (isSuperAdmin && (pathname.startsWith('/pos') || pathname === '/')) {
-      return NextResponse.redirect(new URL('/platform', req.url))
+      const inSupportView = await hasValidSupportCookie(
+        req.cookies.get(SUPPORT_MODE_COOKIE)?.value,
+        token?.id as string | undefined
+      )
+      if (!inSupportView) {
+        return NextResponse.redirect(new URL('/platform', req.url))
+      }
     }
 
     // If accessing /pos route group, verify POS permission
