@@ -20,7 +20,8 @@ export const revalidate = 0
 // GET /api/customers/lookup?phone=&search=
 export async function GET(req: NextRequest) {
   try {
-    await requireAuth()
+    const user = await requireAuth()
+    const orgId = user.isSuperAdmin ? (user.organizationId || undefined) : (user.organizationId || '__NO_ACCESS__')
     const phone = req.nextUrl.searchParams.get('phone')?.trim()
     const search = req.nextUrl.searchParams.get('search')?.trim()
 
@@ -31,7 +32,10 @@ export async function GET(req: NextRequest) {
       )
     }
 
-    const where: any = { isActive: true }
+    const where: any = {
+      isActive: true,
+      ...(orgId ? { organizationId: orgId } : {}),
+    }
     if (phone) {
       where.phone = { contains: phone }
     } else if (search) {
@@ -45,6 +49,7 @@ export async function GET(req: NextRequest) {
       where,
       include: {
         sales: {
+          where: orgId ? { branch: { organizationId: orgId } } : undefined,
           take: 5,
           orderBy: { saleDate: 'desc' },
           select: {
@@ -108,13 +113,23 @@ export async function GET(req: NextRequest) {
 // POST /api/customers/lookup (Quick inline add)
 export async function POST(req: NextRequest) {
   try {
-    await requireAuth()
+    const user = await requireAuth()
+    if (!user.isSuperAdmin && !user.organizationId) {
+      return NextResponse.json(
+        { success: false, error: { code: 'FORBIDDEN', message: 'Organization scope required' } },
+        { status: 403 }
+      )
+    }
+    const orgId = user.organizationId ?? null
     const body: unknown = await req.json()
     const parsed = quickCustomerSchema.parse(body)
 
-    // Check if phone already exists
+    // Check if phone already exists within the caller's organization
     let existing = await prisma.customer.findFirst({
-      where: { phone: parsed.phone.trim() },
+      where: {
+        phone: parsed.phone.trim(),
+        ...(orgId ? { organizationId: orgId } : {}),
+      },
     })
 
     if (existing) {
@@ -145,6 +160,7 @@ export async function POST(req: NextRequest) {
         phone: parsed.phone.trim(),
         email: parsed.email?.trim() || null,
         address: parsed.address?.trim() || null,
+        organizationId: orgId,
       },
     })
 

@@ -196,7 +196,8 @@ function isUniqueConstraintError(err: unknown): boolean {
 
 export async function importProductsFromCsv(
   file: ProductImportFile,
-  userId: string
+  userId: string,
+  organizationId?: string | null
 ): Promise<ProductImportSummary> {
   // 1. File-level validation
   const fileError = validateFile(file)
@@ -416,7 +417,11 @@ export async function importProductsFromCsv(
 
       for (const row of prepared) {
         const product = await tx.product.create({
-          data: { ...row.productData, createdById: userId },
+          data: {
+            ...row.productData,
+            createdById: userId,
+            ...(organizationId ? { organizationId } : {}),
+          },
         })
         for (const categoryId of row.categoryIds) {
           categoryRows.push({ productId: product.id, categoryId })

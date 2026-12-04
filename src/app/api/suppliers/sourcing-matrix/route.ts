@@ -8,11 +8,12 @@ import { getSupplierProductSourcingMatrix } from '@/lib/suppliers/supplier-manag
 // GET /api/suppliers/sourcing-matrix?productId=...
 export async function GET(req: NextRequest) {
   try {
-    await requirePermission(PERMISSIONS.SUPPLIERS_READ)
+    const user = await requirePermission(PERMISSIONS.SUPPLIERS_READ)
     const { searchParams } = req.nextUrl
     const productId = searchParams.get('productId') || undefined
+    const orgId = user.isSuperAdmin ? (user.organizationId ?? undefined) : (user.organizationId || '__NO_ACCESS__')
 
-    const matrix = await getSupplierProductSourcingMatrix(productId)
+    const matrix = await getSupplierProductSourcingMatrix(productId, orgId)
     return NextResponse.json({ success: true, data: matrix })
   } catch (err: any) {
     return NextResponse.json(

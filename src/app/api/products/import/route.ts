@@ -66,7 +66,8 @@ export async function POST(req: NextRequest) {
     // --- Import ---
     const result = await importProductsFromCsv(
       { name: file.name, size: buffer.length, type: file.type, content: buffer },
-      user.id
+      user.id,
+      user.organizationId ?? null
     )
 
     if (result.failed > 0) {
