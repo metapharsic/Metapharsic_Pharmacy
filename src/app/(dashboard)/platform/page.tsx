@@ -145,6 +145,8 @@ interface OrganizationItem {
     monthlyAuditCount: number
     prescriptionsCount: number
     productsCount: number
+    userQuotaPercent?: number
+    branchQuotaPercent?: number
     licenseDaysRemaining: number | null
     healthScore: number
     healthStatus: 'HEALTHY' | 'IDLE' | 'EXPIRING_SOON' | 'SUSPENDED_OR_EXPIRED'
@@ -289,6 +291,7 @@ export default function PlatformSuperAdminPage() {
   // Support View modal state
   const [supportTargetOrg, setSupportTargetOrg] = useState<OrganizationItem | null>(null)
   const [supportBranchId, setSupportBranchId] = useState<string>('')
+  const [supportMode, setSupportMode] = useState<'READ_ONLY' | 'TROUBLESHOOT'>('READ_ONLY')
   const [supportReason, setSupportReason] = useState<string>('')
   const [enteringSupport, setEnteringSupport] = useState<boolean>(false)
   const [activeSupportCtx, setActiveSupportCtx] = useState<any>(null)
@@ -325,6 +328,7 @@ export default function PlatformSuperAdminPage() {
     setSupportTargetOrg(org)
     const defaultBranch = org.branches.find((b) => b.isHeadOffice) || org.branches[0]
     setSupportBranchId(defaultBranch?.id || '')
+    setSupportMode('READ_ONLY')
     setSupportReason('')
   }
 
@@ -346,6 +350,7 @@ export default function PlatformSuperAdminPage() {
         body: JSON.stringify({
           organizationId: supportTargetOrg.id,
           branchId: supportBranchId || undefined,
+          mode: supportMode,
           reason: supportReason.trim(),
         }),
       })
@@ -1590,6 +1595,17 @@ export default function PlatformSuperAdminPage() {
                               </span>
                             </div>
                             <div className="flex justify-between">
+                              <span className="text-muted-foreground">Seat Quota:</span>
+                              <span
+                                className={cn(
+                                  'font-mono font-semibold',
+                                  (org.healthScorecard.userQuotaPercent ?? 0) >= 80 ? 'text-amber-600' : ''
+                                )}
+                              >
+                                {org.healthScorecard.totalUsersCount}/{org.maxUsers} ({org.healthScorecard.userQuotaPercent ?? 0}%)
+                              </span>
+                            </div>
+                            <div className="flex justify-between">
                               <span className="text-muted-foreground">Last Active:</span>
                               <span className="font-mono font-medium">
                                 {org.healthScorecard.lastActiveAt
@@ -2622,10 +2638,45 @@ export default function PlatformSuperAdminPage() {
       <Dialog open={supportHistoryOpen} onOpenChange={setSupportHistoryOpen}>
         <DialogContent className="sm:max-w-2xl max-h-[80vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle className="flex items-center gap-2 text-base">
-              <Shield className="h-4 w-4 text-amber-600" />
-              Audited Support View Trail
-            </DialogTitle>
+            <div className="flex items-center justify-between gap-2 pr-6">
+              <DialogTitle className="flex items-center gap-2 text-base">
+                <Shield className="h-4 w-4 text-amber-600" />
+                Audited Support View Trail
+              </DialogTitle>
+              {supportHistory.length > 0 && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 text-[11px] gap-1"
+                  onClick={() => {
+                    const header = 'Timestamp,Action,Operator,Email,Organization,Reason\n'
+                    const rows = supportHistory
+                      .map((h) =>
+                        [
+                          `"${new Date(h.createdAt).toISOString()}"`,
+                          `"${h.action}"`,
+                          `"${String(h.userName || '').replace(/"/g, '""')}"`,
+                          `"${String(h.userEmail || '').replace(/"/g, '""')}"`,
+                          `"${String(h.newData?.organizationName || '').replace(/"/g, '""')}"`,
+                          `"${String(h.newData?.reason || '').replace(/"/g, '""')}"`,
+                        ].join(',')
+                      )
+                      .join('\n')
+                    const blob = new Blob([header + rows], { type: 'text/csv;charset=utf-8;' })
+                    const url = URL.createObjectURL(blob)
+                    const a = document.createElement('a')
+                    a.href = url
+                    a.download = `support-audit-trail-${new Date().toISOString().slice(0, 10)}.csv`
+                    a.click()
+                    URL.revokeObjectURL(url)
+                  }}
+                >
+                  <Download className="h-3 w-3" />
+                  Export CSV
+                </Button>
+              )}
+            </div>
             <DialogDescription className="text-xs">
               Immutable record of every SuperAdmin Support View entry, branch switch, extension, and exit.
             </DialogDescription>
@@ -2699,6 +2750,37 @@ export default function PlatformSuperAdminPage() {
                 </Select>
               </div>
             )}
+            <div className="space-y-1.5">
+              <Label className="text-xs font-semibold">Access Mode</Label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setSupportMode('READ_ONLY')}
+                  className={cn(
+                    'rounded-md border p-2 text-left text-xs transition-all',
+                    supportMode === 'READ_ONLY'
+                      ? 'border-sky-600 bg-sky-500/10 font-semibold text-sky-800 dark:text-sky-200'
+                      : 'border-border/60 text-muted-foreground hover:bg-muted/40'
+                  )}
+                >
+                  <div>Read-Only (Safe)</div>
+                  <div className="text-[10px] font-normal opacity-80">Blocks writes &amp; billing</div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSupportMode('TROUBLESHOOT')}
+                  className={cn(
+                    'rounded-md border p-2 text-left text-xs transition-all',
+                    supportMode === 'TROUBLESHOOT'
+                      ? 'border-amber-600 bg-amber-500/10 font-semibold text-amber-800 dark:text-amber-200'
+                      : 'border-border/60 text-muted-foreground hover:bg-muted/40'
+                  )}
+                >
+                  <div>Troubleshoot (Full)</div>
+                  <div className="text-[10px] font-normal opacity-80">Allows fixes (audited)</div>
+                </button>
+              </div>
+            </div>
             <div className="space-y-1.5">
               <Label className="text-xs font-semibold">Quick Reason Presets</Label>
               <div className="flex flex-wrap gap-1.5">

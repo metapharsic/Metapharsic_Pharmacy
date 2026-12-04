@@ -67,6 +67,8 @@ export interface ChemistHealthScorecard {
   monthlyAuditCount: number
   prescriptionsCount: number
   productsCount: number
+  userQuotaPercent: number
+  branchQuotaPercent: number
   licenseDaysRemaining: number | null
   healthScore: number
   healthStatus: 'HEALTHY' | 'IDLE' | 'EXPIRING_SOON' | 'SUSPENDED_OR_EXPIRED'
@@ -193,6 +195,9 @@ export async function listAllOrganizations() {
     if (activeBranchesCount === 0) healthScore -= 15
     healthScore = Math.max(0, Math.min(100, healthScore))
 
+    const userQuotaPercent = org.maxUsers > 0 ? Math.min(100, Math.round((totalUsersCount / org.maxUsers) * 100)) : 0
+    const branchQuotaPercent = org.maxBranches > 0 ? Math.min(100, Math.round((activeBranchesCount / org.maxBranches) * 100)) : 0
+
     const healthScorecard: ChemistHealthScorecard = {
       activeUsersCount,
       totalUsersCount,
@@ -203,6 +208,8 @@ export async function listAllOrganizations() {
       monthlyAuditCount,
       prescriptionsCount,
       productsCount: org._count.products,
+      userQuotaPercent,
+      branchQuotaPercent,
       licenseDaysRemaining,
       healthScore,
       healthStatus,

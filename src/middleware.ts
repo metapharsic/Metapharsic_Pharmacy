@@ -3,15 +3,15 @@ import { withAuth } from 'next-auth/middleware'
 
 const SUPPORT_MODE_COOKIE = 'mpharm_support_ctx'
 
-async function hasValidSupportCookie(
+async function getSupportCookieStatus(
   rawCookie: string | undefined,
   superAdminId: string | undefined
-): Promise<boolean> {
-  if (!rawCookie || !superAdminId) return false
+): Promise<{ valid: boolean; mode?: 'READ_ONLY' | 'TROUBLESHOOT' }> {
+  if (!rawCookie || !superAdminId) return { valid: false }
   const parts = rawCookie.split('.')
-  if (parts.length !== 2) return false
+  if (parts.length !== 2) return { valid: false }
   const [data, sig] = parts
-  if (!data || !sig) return false
+  if (!data || !sig) return { valid: false }
 
   try {
     const secret =
@@ -29,22 +29,24 @@ async function hasValidSupportCookie(
     let bin = ''
     for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i])
     const expectedSig = btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
-    if (sig !== expectedSig) return false
+    if (sig !== expectedSig) return { valid: false }
 
     const padded = data.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((data.length + 3) % 4)
     const payload = JSON.parse(atob(padded)) as {
       active?: boolean
       originalSuperAdminId?: string
       expiresAt?: number
+      mode?: 'READ_ONLY' | 'TROUBLESHOOT'
     }
-    return Boolean(
+    const valid = Boolean(
       payload?.active &&
         payload.originalSuperAdminId === superAdminId &&
         typeof payload.expiresAt === 'number' &&
         payload.expiresAt > Date.now()
     )
+    return { valid, mode: payload.mode || 'READ_ONLY' }
   } catch {
-    return false
+    return { valid: false }
   }
 }
 
@@ -67,12 +69,36 @@ export default withAuth(
 
     // 2. Prevent SuperAdmin from being routed to retail chemist POS pages unless in audited Support View;
     // Otherwise SuperAdmin belongs strictly in the Platform Control Plane
-    if (isSuperAdmin && (pathname.startsWith('/pos') || pathname === '/')) {
-      const inSupportView = await hasValidSupportCookie(
-        req.cookies.get(SUPPORT_MODE_COOKIE)?.value,
-        token?.id as string | undefined
+    const supportStatus = isSuperAdmin
+      ? await getSupportCookieStatus(
+          req.cookies.get(SUPPORT_MODE_COOKIE)?.value,
+          token?.id as string | undefined
+        )
+      : { valid: false }
+
+    if (
+      isSuperAdmin &&
+      supportStatus.valid &&
+      supportStatus.mode === 'READ_ONLY' &&
+      ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) &&
+      pathname.startsWith('/api/') &&
+      !pathname.startsWith('/api/platform/support-mode') &&
+      !pathname.startsWith('/api/auth')
+    ) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: {
+            code: 'SUPPORT_READ_ONLY',
+            message: 'Blocked: Support View is in Read-Only mode. Switch to Troubleshoot mode to make changes.',
+          },
+        },
+        { status: 403 }
       )
-      if (!inSupportView) {
+    }
+
+    if (isSuperAdmin && (pathname.startsWith('/pos') || pathname === '/')) {
+      if (!supportStatus.valid) {
         return NextResponse.redirect(new URL('/platform', req.url))
       }
     }

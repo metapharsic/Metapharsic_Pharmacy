@@ -10,6 +10,7 @@ export interface SupportSessionContext {
   organizationName: string
   branchId: string | null
   territoryCode: string
+  mode?: 'READ_ONLY' | 'TROUBLESHOOT'
   reason: string
   startedAt: number
   expiresAt: number

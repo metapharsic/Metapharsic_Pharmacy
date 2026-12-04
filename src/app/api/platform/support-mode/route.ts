@@ -14,12 +14,14 @@ import prisma from '@/lib/db/prisma'
 const enterSupportSchema = z.object({
   organizationId: z.string().min(1, 'Organization ID is required'),
   branchId: z.string().optional().nullable(),
+  mode: z.enum(['READ_ONLY', 'TROUBLESHOOT']).default('READ_ONLY'),
   reason: z.string().trim().min(5, 'Please enter a brief support reason (at least 5 characters)').max(300),
 })
 
 const updateSupportSchema = z.object({
   branchId: z.string().optional(),
   extendMinutes: z.number().int().min(5).max(30).optional(),
+  mode: z.enum(['READ_ONLY', 'TROUBLESHOOT']).optional(),
 })
 
 function resolveTerritoryCodeFromOrg(org: { country?: string | null; currency?: string | null }): string {
@@ -71,6 +73,7 @@ export async function GET(req: NextRequest) {
                 'SUPERADMIN_SUPPORT_VIEW_START',
                 'SUPERADMIN_SUPPORT_VIEW_BRANCH_SWITCH',
                 'SUPERADMIN_SUPPORT_VIEW_EXTEND',
+                'SUPERADMIN_SUPPORT_VIEW_MODE_CHANGE',
                 'SUPERADMIN_SUPPORT_VIEW_END',
               ],
             },
@@ -148,6 +151,7 @@ export async function POST(req: NextRequest) {
       organizationName: org.name,
       branchId: resolvedBranchId,
       territoryCode,
+      mode: input.mode,
       reason: input.reason,
       startedAt: now,
       expiresAt: now + SUPPORT_MODE_TTL_MS,
@@ -227,21 +231,31 @@ export async function PATCH(req: NextRequest) {
       ? Math.min(Date.now() + SUPPORT_MODE_TTL_MS, current.expiresAt + input.extendMinutes * 60 * 1000)
       : current.expiresAt
 
+    const nextMode = input.mode ?? current.mode ?? 'READ_ONLY'
+
     const updated: SupportSessionContext = {
       ...current,
       branchId: nextBranchId,
+      mode: nextMode,
       expiresAt: nextExpiresAt,
     }
+
+    const actionName = input.mode
+      ? 'SUPERADMIN_SUPPORT_VIEW_MODE_CHANGE'
+      : input.branchId
+        ? 'SUPERADMIN_SUPPORT_VIEW_BRANCH_SWITCH'
+        : 'SUPERADMIN_SUPPORT_VIEW_EXTEND'
 
     try {
       await prisma.auditLog.create({
         data: {
           userId: superAdmin.id,
-          action: input.branchId ? 'SUPERADMIN_SUPPORT_VIEW_BRANCH_SWITCH' : 'SUPERADMIN_SUPPORT_VIEW_EXTEND',
+          action: actionName,
           entity: 'Organization',
           entityId: current.organizationId,
           newData: {
             branchId: nextBranchId,
+            mode: nextMode,
             expiresAt: new Date(nextExpiresAt).toISOString(),
           },
           metadata: { source: 'PLATFORM_SUPPORT_MODE' },

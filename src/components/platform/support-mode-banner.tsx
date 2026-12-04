@@ -1,6 +1,6 @@
 'use client'
 
-import { Clock, GitBranch, LogOut, ShieldAlert } from 'lucide-react'
+import { Clock, GitBranch, Lock, LogOut, ShieldAlert, Unlock } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
 import { Button } from '@/components/ui/button'
@@ -29,7 +29,9 @@ export function SupportModeBanner({ supportContext }: SupportModeBannerProps) {
   const { setTerritory } = useI18n()
   const [exiting, setExiting] = useState(false)
   const [extending, setExtending] = useState(false)
+  const [togglingMode, setTogglingMode] = useState(false)
   const [switchingBranch, setSwitchingBranch] = useState(false)
+  const [mode, setMode] = useState<'READ_ONLY' | 'TROUBLESHOOT'>(supportContext?.mode ?? 'READ_ONLY')
   const [expiresAt, setExpiresAt] = useState<number>(supportContext?.expiresAt ?? 0)
   const [branches, setBranches] = useState<BranchOption[]>([])
   const [remainingText, setRemainingText] = useState<string>('')
@@ -38,7 +40,10 @@ export function SupportModeBanner({ supportContext }: SupportModeBannerProps) {
     if (supportContext?.expiresAt) {
       setExpiresAt(supportContext.expiresAt)
     }
-  }, [supportContext?.expiresAt])
+    if (supportContext?.mode) {
+      setMode(supportContext.mode)
+    }
+  }, [supportContext?.expiresAt, supportContext?.mode])
 
   useEffect(() => {
     if (!supportContext?.active) return
@@ -113,6 +118,24 @@ export function SupportModeBanner({ supportContext }: SupportModeBannerProps) {
     }
   }
 
+  const handleToggleMode = async () => {
+    const nextMode = mode === 'READ_ONLY' ? 'TROUBLESHOOT' : 'READ_ONLY'
+    setTogglingMode(true)
+    try {
+      const res = await fetch('/api/platform/support-mode', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ mode: nextMode }),
+      })
+      const json = (await res.json()) as { success?: boolean; context?: SupportSessionContext }
+      if (res.ok && json.success) {
+        setMode(json.context?.mode ?? nextMode)
+      }
+    } finally {
+      setTogglingMode(false)
+    }
+  }
+
   const handleExit = async () => {
     setExiting(true)
     try {
@@ -132,6 +155,15 @@ export function SupportModeBanner({ supportContext }: SupportModeBannerProps) {
         <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
         <span className="font-bold uppercase tracking-wider text-amber-800 dark:text-amber-300">
           Audited Support View
+        </span>
+        <span
+          className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase ${
+            mode === 'READ_ONLY'
+              ? 'bg-sky-500/20 text-sky-900 dark:text-sky-200'
+              : 'bg-rose-500/20 text-rose-900 dark:text-rose-200'
+          }`}
+        >
+          {mode === 'READ_ONLY' ? 'READ-ONLY' : 'TROUBLESHOOT'}
         </span>
         <span className="text-border">|</span>
         <span className="font-semibold truncate">
@@ -168,6 +200,21 @@ export function SupportModeBanner({ supportContext }: SupportModeBannerProps) {
             </Select>
           </div>
         )}
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={togglingMode}
+          onClick={() => void handleToggleMode()}
+          className="h-7 gap-1 border-amber-600/40 bg-background/80 text-xs font-semibold hover:bg-amber-500/20"
+          title={
+            mode === 'READ_ONLY'
+              ? 'Switch to Troubleshoot mode to allow write operations (audited)'
+              : 'Lock to Read-Only safe observation mode (audited)'
+          }
+        >
+          {mode === 'READ_ONLY' ? <Unlock className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
+          {togglingMode ? 'Updating...' : mode === 'READ_ONLY' ? 'Enable Writes' : 'Lock Read-Only'}
+        </Button>
         <Button
           size="sm"
           variant="outline"
