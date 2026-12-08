@@ -18,6 +18,7 @@ import {
   FileSpreadsheet,
   Layers,
   Lock,
+  Mail,
   PauseCircle,
   PieChart,
   PlayCircle,
@@ -80,6 +81,7 @@ import { GeoPoliticalZonePanel } from '@/components/platform/geo-political-zone-
 import { IAMPolicyPanel } from '@/components/platform/iam-policy-panel'
 import { SovereignCloudPilotPanel } from '@/components/platform/sovereign-cloud-pilot-panel'
 import { WhatsAppProvisioningPanel } from '@/components/platform/whatsapp-provisioning-panel'
+import { GmailSmtpPanel } from '@/components/platform/gmail-smtp-panel'
 import {
   EditChemistZoneDialog,
   ResetChemistPasswordDialog,
@@ -183,12 +185,12 @@ export default function PlatformSuperAdminPage() {
   // Tab State: Monitoring, Users, IAM, GeoZones, Cloud, Sidebar Delegation, Subscriptions, Financials, Shops, WhatsApp, Catalog
   const searchParams = useSearchParams()
   const tabFromUrl = searchParams?.get('tab') as any
-  const [activeTab, setActiveTab] = useState<'monitoring' | 'users' | 'iam' | 'sidebar' | 'geozones' | 'shops' | 'subscriptions' | 'financials' | 'whatsapp' | 'cloud' | 'catalog'>('monitoring')
+  const [activeTab, setActiveTab] = useState<'monitoring' | 'users' | 'iam' | 'sidebar' | 'geozones' | 'shops' | 'subscriptions' | 'financials' | 'whatsapp' | 'cloud' | 'smtp' | 'catalog'>('monitoring')
 
   useEffect(() => {
     if (
       tabFromUrl &&
-      ['monitoring', 'users', 'iam', 'sidebar', 'geozones', 'shops', 'subscriptions', 'financials', 'whatsapp', 'cloud', 'catalog'].includes(
+      ['monitoring', 'users', 'iam', 'sidebar', 'geozones', 'shops', 'subscriptions', 'financials', 'whatsapp', 'cloud', 'smtp', 'catalog'].includes(
         tabFromUrl
       )
     ) {
@@ -1056,6 +1058,20 @@ export default function PlatformSuperAdminPage() {
           <Database className="h-4 w-4" />
           <span>Global Drug Directory</span>
         </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('smtp')}
+          className={cn(
+            'pb-2.5 border-b-2 transition-all flex items-center gap-2 whitespace-nowrap',
+            activeTab === 'smtp'
+              ? 'border-primary text-primary font-bold'
+              : 'border-transparent text-muted-foreground hover:text-foreground'
+          )}
+        >
+          <Mail className="h-4 w-4" />
+          <span>Gmail & Email SMTP</span>
+        </button>
       </div>
 
       {/* ─── TAB: SYSTEM & ACTIVITY MONITORING ─── */}
@@ -1745,6 +1761,9 @@ export default function PlatformSuperAdminPage() {
           )}
         </div>
       )}
+
+      {/* ─── TAB: GMAIL & EMAIL SMTP ─── */}
+      {activeTab === 'smtp' && <GmailSmtpPanel />}
 
       {/* ─── TAB 3: GLOBAL DRUG MASTER ─── */}
       {activeTab === 'catalog' && (

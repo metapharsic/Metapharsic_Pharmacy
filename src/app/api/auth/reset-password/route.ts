@@ -63,7 +63,7 @@ export async function POST(req: Request) {
       // Dispatch via Email
       if (channel === 'email' && user.email) {
         deliveryMethod = 'email'
-        await sendEmail({
+        const emailResult = await sendEmail({
           to: user.email,
           subject: 'Your PharmaCare Password Reset OTP Code',
           html: `
@@ -78,6 +78,17 @@ export async function POST(req: Request) {
             </div>
           `,
         })
+
+        if (!emailResult.success && process.env.NODE_ENV === 'production') {
+          return NextResponse.json(
+            {
+              error:
+                emailResult.error ||
+                'Unable to send OTP email. Please configure Gmail SMTP in Platform Control Plane → Gmail & Email Setup.',
+            },
+            { status: 503 }
+          )
+        }
       }
 
       // Dispatch via WhatsApp / Mobile SMS if requested or if phone available
@@ -94,10 +105,10 @@ export async function POST(req: Request) {
         }
       }
 
-      console.log(`\n🔑 [SECURE OTP GENERATED] User: ${user.email} (${user.phone || 'no phone'}) | OTP: ${otp} | Channel: ${deliveryMethod}\n`)
+      console.log(`\n🔑 [SECURE OTP GENERATED] User: ${user.email} (${user.phone || 'no phone'}) | Channel: ${deliveryMethod}\n`)
 
       // In development or local environment, include safe masked hint so user is never blocked
-      const isDev = process.env.NODE_ENV !== 'production' || !process.env.EMAIL_SERVER_HOST
+      const isDev = process.env.NODE_ENV !== 'production'
       if (isDev) {
         previewInfo = `[Dev Hint] OTP: ${otp}`
       }
