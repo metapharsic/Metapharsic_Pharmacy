@@ -30,10 +30,12 @@ import {
   Eye,
   EyeOff,
   Pencil,
+  QrCode,
   Rocket,
   Trash2,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { MfaQrSetupCard } from '@/components/auth/mfa-qr-setup-card'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -206,6 +208,7 @@ export function UserGovernancePanel() {
   const [govIpRestriction, setGovIpRestriction] = useState(false)
   const [savingGovernance, setSavingGovernance] = useState(false)
   const [revealedPasswords, setRevealedPasswords] = useState<Record<string, boolean>>({})
+  const [mfaQrUser, setMfaQrUser] = useState<GovernanceUser | null>(null)
 
   const fetchUsers = async () => {
     try {
@@ -866,7 +869,7 @@ export function UserGovernancePanel() {
                               </Badge>
                             </div>
                           )}
-                          <div className="mt-1">
+                          <div className="mt-1 flex items-center gap-1 flex-wrap">
                             <button
                               type="button"
                               onClick={() => handleToggleMfa(u.id, !u.mfaEnabled)}
@@ -880,6 +883,15 @@ export function UserGovernancePanel() {
                             >
                               <ShieldCheck className="h-2.5 w-2.5" />
                               <span>{u.mfaEnabled ? 'MFA ACTIVE' : 'MFA OFF'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setMfaQrUser(u)}
+                              className="text-[9px] font-mono flex items-center gap-1 px-1.5 py-0.5 rounded border border-teal-500/30 bg-teal-500/10 text-teal-700 dark:text-teal-300 hover:bg-teal-500/20 transition-colors"
+                              title="View & Scan 2FA Authenticator QR Code"
+                            >
+                              <QrCode className="h-2.5 w-2.5" />
+                              <span>QR</span>
                             </button>
                           </div>
                         </td>
@@ -1832,11 +1844,10 @@ export function UserGovernancePanel() {
                   onCheckedChange={(v) => setEditUserForm((p) => ({ ...p, isSuperAdmin: v }))}
                 />
               </div>
-              <div className="flex items-center justify-between gap-2 opacity-50" title="2FA is temporarily bypassed globally">
-                <Label className="text-xs">MFA (Bypassed)</Label>
+              <div className="flex items-center justify-between gap-2">
+                <Label className="text-xs">MFA Enabled</Label>
                 <Switch
-                  disabled
-                  checked={false}
+                  checked={editUserForm.mfaEnabled}
                   onCheckedChange={(v) => setEditUserForm((p) => ({ ...p, mfaEnabled: v }))}
                 />
               </div>
@@ -1955,6 +1966,34 @@ export function UserGovernancePanel() {
               )}
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* 2FA Authenticator QR Code Dialog for SuperAdmin & Onboarded Chemist Entities */}
+      <Dialog open={Boolean(mfaQrUser)} onOpenChange={(open) => !open && setMfaQrUser(null)}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <QrCode className="h-5 w-5 text-teal-600" />
+              2FA Authenticator QR Setup
+            </DialogTitle>
+            <DialogDescription>
+              Configure or scan Two-Factor Authentication for{' '}
+              <span className="font-semibold text-foreground">
+                {mfaQrUser?.name || mfaQrUser?.email}
+              </span>
+              {mfaQrUser?.organizationName ? ` (${mfaQrUser.organizationName})` : ''}.
+            </DialogDescription>
+          </DialogHeader>
+          {mfaQrUser && (
+            <MfaQrSetupCard
+              userId={mfaQrUser.id}
+              title={mfaQrUser.name || mfaQrUser.email}
+              onStatusChange={() => {
+                fetchUsers()
+              }}
+            />
+          )}
         </DialogContent>
       </Dialog>
     </div>

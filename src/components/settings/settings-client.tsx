@@ -11,6 +11,7 @@ import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { useToast } from '@/lib/hooks/use-toast'
 import { PeriodLockCard } from './period-lock-card'
+import { MfaQrSetupCard } from '@/components/auth/mfa-qr-setup-card'
 import { cn } from '@/lib/utils/cn'
 
 export function SettingsClient() {
@@ -713,65 +714,11 @@ export function SettingsClient() {
             </CardHeader>
 
             <CardContent className="space-y-4 text-xs">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border p-3.5 bg-muted/30">
-                <div className="space-y-0.5">
-                  <span className="font-semibold text-foreground text-xs block">
-                    Two-Factor Authentication (TOTP / Google Authenticator)
-                  </span>
-                  <p className="text-[11px] text-muted-foreground">
-                    When enabled, store administrators and cashiers must verify a 6-digit TOTP code during login.
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  <Switch
-                    checked={mfaEnabled}
-                    disabled={updatingMfa}
-                    onCheckedChange={handleToggleMfa}
-                  />
-                  <span className="font-medium text-xs">
-                    {updatingMfa ? 'Updating...' : mfaEnabled ? 'Enabled' : 'Disabled'}
-                  </span>
-                </div>
-              </div>
-
-              {mfaEnabled && (
-                <div className="rounded-lg border border-teal-500/30 bg-teal-500/5 p-4 space-y-3">
-                  <div className="flex items-center gap-2 text-teal-700 dark:text-teal-400 font-bold">
-                    <QrCode className="h-4 w-4" />
-                    <span>Authenticator App Pairing Secret</span>
-                  </div>
-                  <p className="text-[11px] text-muted-foreground">
-                    Scan or enter the following secret key into Google Authenticator, Microsoft Authenticator, or 1Password:
-                  </p>
-
-                  <div className="flex items-center gap-2">
-                    <Input
-                      readOnly
-                      value={totpSecret || 'JBSWY3DPEHPK3PXP'}
-                      className="font-mono text-xs max-w-xs h-8 bg-background"
-                    />
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => {
-                        navigator.clipboard?.writeText(totpSecret || 'JBSWY3DPEHPK3PXP')
-                        toast.success('MFA Secret key copied to clipboard')
-                      }}
-                      className="h-8 text-xs gap-1"
-                    >
-                      <Copy className="h-3 w-3" />
-                      Copy Key
-                    </Button>
-                  </div>
-
-                  <div className="text-[10px] text-muted-foreground flex items-center gap-1.5 pt-1">
-                    <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" />
-                    <span>Algorithm: SHA-1 &bull; Digits: 6 &bull; Refresh Interval: 30 Seconds</span>
-                  </div>
-                </div>
-              )}
+              <MfaQrSetupCard
+                title="Two-Factor Authentication (TOTP / Google Authenticator)"
+                description="When enabled, store administrators, pharmacists, and cashiers must verify a 6-digit TOTP code during login."
+                onStatusChange={setMfaEnabled}
+              />
             </CardContent>
           </Card>
         </TabsContent>

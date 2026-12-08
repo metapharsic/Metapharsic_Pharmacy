@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import bcrypt from 'bcryptjs'
 import prisma from '@/lib/db/prisma'
 import { requireSuperAdmin } from '@/lib/auth/auth-helpers'
+import { generateTotpSecret } from '@/lib/auth/totp-service'
 import {
   provisionMainDispensary,
   provisionSovereignTenant,
@@ -882,10 +883,15 @@ export async function POST(req: Request) {
     if (action === 'toggle-mfa') {
       const { enabled } = body
       const newMfaState = Boolean(enabled)
+      const nextTotpSecret =
+        newMfaState && !targetUser.totpSecret ? generateTotpSecret() : targetUser.totpSecret
 
       await prisma.user.update({
         where: { id: userId },
-        data: { mfaEnabled: newMfaState },
+        data: {
+          mfaEnabled: newMfaState,
+          ...(nextTotpSecret ? { totpSecret: nextTotpSecret } : {}),
+        },
       })
 
       try {

@@ -20,6 +20,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useToast } from '@/lib/hooks/use-toast'
+import { MfaQrSetupCard } from '@/components/auth/mfa-qr-setup-card'
 
 interface PublicEmailSmtpConfig {
   host: string
@@ -653,6 +654,16 @@ export function GmailSmtpPanel() {
               </Button>
             </div>
           </form>
+        </CardContent>
+      </Card>
+
+      {/* SuperAdmin 2FA QR Setup */}
+      <Card>
+        <CardContent className="pt-6">
+          <MfaQrSetupCard
+            title="SuperAdmin Two-Factor Authentication (2FA QR Code)"
+            description="Scan this QR code with Google Authenticator, Microsoft Authenticator, or Authy for your SuperAdmin account."
+          />
         </CardContent>
       </Card>
     </div>
