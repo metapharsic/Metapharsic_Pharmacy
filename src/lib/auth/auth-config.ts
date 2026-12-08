@@ -2,22 +2,140 @@ import { PrismaAdapter } from '@auth/prisma-adapter'
 import bcrypt from 'bcryptjs'
 import type { NextAuthOptions } from 'next-auth'
 import CredentialsProvider from 'next-auth/providers/credentials'
+import GoogleProvider from 'next-auth/providers/google'
 
 import prisma from '@/lib/db/prisma'
 import { getPlatformIAMPolicy } from '@/lib/platform/iam-service'
 import { verifyTotp } from '@/lib/auth/totp-service'
 
-export const authOptions: NextAuthOptions = {
-  adapter: PrismaAdapter(prisma) as NextAuthOptions['adapter'],
-  session: {
-    strategy: 'jwt',
-    maxAge: 30 * 24 * 60 * 60, // 30 days
+const authUserInclude = {
+  organization: true,
+  branch: {
+    include: {
+      organization: true,
+    },
   },
-  pages: {
-    signIn: '/login',
-    error: '/login',
+  userRoles: {
+    include: {
+      role: {
+        include: {
+          rolePermissions: {
+            include: { permission: true },
+          },
+        },
+      },
+    },
   },
-  providers: [
+} as const
+
+async function buildAuthenticatedUserPayload(user: any) {
+  const org = user.organization || user.branch?.organization || null
+  const permissions = (user.userRoles || []).flatMap((ur: any) =>
+    ur.role.rolePermissions.map((rp: any) => rp.permission.code)
+  )
+  const roles = (user.userRoles || []).map((ur: any) => ur.role.name)
+
+  const resolveTerritoryCode = (country?: string | null): string => {
+    if (!country) return 'IN'
+    const c = country.toLowerCase()
+    if (c.includes('saudi') || c === 'sa') return 'SA'
+    if (c.includes('oman') || c === 'om') return 'OM'
+    if (c.includes('bahrain') || c === 'bh') return 'BH'
+    if (c.includes('qatar') || c === 'qa') return 'QA'
+    if (c.includes('maldives') || c === 'mv') return 'MV'
+    if (c.includes('india') || c === 'in') return 'IN'
+    return 'IN'
+  }
+
+  let userTerritory = 'IN'
+  try {
+    const govSetting = await prisma.systemSetting.findUnique({
+      where: {
+        category_key: {
+          category: 'USER_GOVERNANCE',
+          key: user.id,
+        },
+      },
+    })
+    if (govSetting?.value) {
+      const parsedGov = JSON.parse(govSetting.value)
+      if (Array.isArray(parsedGov.territories) && parsedGov.territories[0]) {
+        userTerritory = parsedGov.territories[0]
+      } else if (parsedGov.assignedPrivateNode) {
+        userTerritory = parsedGov.assignedPrivateNode
+      }
+    }
+  } catch {
+    // Fallback to org country
+  }
+
+  if (userTerritory === 'IN' && org?.country) {
+    userTerritory = resolveTerritoryCode(org.country)
+  }
+
+  const orgPayload = org
+    ? {
+        id: org.id,
+        name: org.name,
+        code: org.code,
+        slug: org.slug,
+        logoUrl: org.logoUrl,
+        watermarkUrl: org.watermarkUrl,
+        gstin: org.gstin,
+        dlNumber: org.dlNumber,
+        phone: org.phone,
+        address: org.address,
+        city: org.city,
+        state: org.state,
+        country: org.country,
+        currency: org.currency,
+        timezone: org.timezone,
+        territoryCode: userTerritory,
+        status: org.status,
+        subscriptionPlan: org.subscriptionPlan,
+        subscriptionExpiresAt: org.subscriptionExpiresAt ? org.subscriptionExpiresAt.toISOString() : null,
+      }
+    : null
+
+  const branchPayload = user.branch
+    ? {
+        id: user.branch.id,
+        name: user.branch.name,
+        code: user.branch.code,
+        invoicePrefix: user.branch.invoicePrefix,
+        city: user.branch.city,
+      }
+    : null
+
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    image: user.image,
+    permissions: [...new Set(permissions)] as string[],
+    roles: roles as string[],
+    branchId: user.branchId,
+    branch: branchPayload,
+    territoryCode: userTerritory,
+    organizationId: user.organizationId || org?.id || null,
+    organization: orgPayload,
+    isSuperAdmin: Boolean(user.isSuperAdmin),
+  }
+}
+
+async function loadAuthenticatedUserById(userId: string) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    include: authUserInclude,
+  })
+  if (!user) return null
+  return buildAuthenticatedUserPayload(user)
+}
+
+export function buildAuthOptions(
+  googleConfig?: { clientId: string; clientSecret: string } | null
+): NextAuthOptions {
+  const providers: NextAuthOptions['providers'] = [
     CredentialsProvider({
       name: 'credentials',
       credentials: {
@@ -38,25 +156,7 @@ export const authOptions: NextAuthOptions = {
               mode: 'insensitive',
             },
           },
-          include: {
-            organization: true,
-            branch: {
-              include: {
-                organization: true,
-              },
-            },
-            userRoles: {
-              include: {
-                role: {
-                  include: {
-                    rolePermissions: {
-                      include: { permission: true },
-                    },
-                  },
-                },
-              },
-            },
-          },
+          include: authUserInclude,
         })
 
         if (!user) {
@@ -74,25 +174,7 @@ export const authOptions: NextAuthOptions = {
               OR: orConditions,
             },
             orderBy: { createdAt: 'desc' },
-            include: {
-              organization: true,
-              branch: {
-                include: {
-                  organization: true,
-                },
-              },
-              userRoles: {
-                include: {
-                  role: {
-                    include: {
-                      rolePermissions: {
-                        include: { permission: true },
-                      },
-                    },
-                  },
-                },
-              },
-            },
+            include: authUserInclude,
           })
         }
 
@@ -178,161 +260,148 @@ export const authOptions: NextAuthOptions = {
           },
         })
 
-        // Collect permissions
-        const permissions = user.userRoles.flatMap((ur) =>
-          ur.role.rolePermissions.map((rp) => rp.permission.code)
-        )
-        const roles = user.userRoles.map((ur) => ur.role.name)
+        return buildAuthenticatedUserPayload(user)
+      },
+    }),
+  ]
 
-        const resolveTerritoryCode = (country?: string | null): string => {
-          if (!country) return 'IN'
-          const c = country.toLowerCase()
-          if (c.includes('saudi') || c === 'sa') return 'SA'
-          if (c.includes('oman') || c === 'om') return 'OM'
-          if (c.includes('bahrain') || c === 'bh') return 'BH'
-          if (c.includes('qatar') || c === 'qa') return 'QA'
-          if (c.includes('maldives') || c === 'mv') return 'MV'
-          if (c.includes('india') || c === 'in') return 'IN'
-          return 'IN'
+  if (googleConfig?.clientId && googleConfig?.clientSecret) {
+    providers.push(
+      GoogleProvider({
+        clientId: googleConfig.clientId,
+        clientSecret: googleConfig.clientSecret,
+        allowDangerousEmailAccountLinking: true,
+      })
+    )
+  }
+
+  return {
+    adapter: PrismaAdapter(prisma) as NextAuthOptions['adapter'],
+    session: {
+      strategy: 'jwt',
+      maxAge: 30 * 24 * 60 * 60, // 30 days
+    },
+    pages: {
+      signIn: '/login',
+      error: '/login',
+    },
+    providers,
+    callbacks: {
+      async signIn({ user, account, profile }) {
+        if (account?.provider === 'google') {
+          const email = (user?.email || (profile as any)?.email || '').trim().toLowerCase()
+          if (!email || (profile as any)?.email_verified === false) {
+            return '/login?error=GoogleEmailNotVerified'
+          }
+
+          const dbUser = await prisma.user.findFirst({
+            where: { email: { equals: email, mode: 'insensitive' } },
+            include: {
+              organization: true,
+              branch: { include: { organization: true } },
+            },
+          })
+
+          if (!dbUser) {
+            return '/login?error=NoAccountForGoogle'
+          }
+          if (!dbUser.isActive) {
+            return '/login?error=AccountInactive'
+          }
+
+          const org = dbUser.organization || dbUser.branch?.organization || null
+          if (org && org.status === 'SUSPENDED' && !dbUser.isSuperAdmin) {
+            return '/login?error=OrganizationSuspended'
+          }
+          if (dbUser.lockedUntil && dbUser.lockedUntil > new Date() && !dbUser.isSuperAdmin) {
+            return '/login?error=AccountLocked'
+          }
+
+          await prisma.user.update({
+            where: { id: dbUser.id },
+            data: {
+              failedLoginCount: 0,
+              lockedUntil: null,
+              lastLoginAt: new Date(),
+            },
+          })
         }
+        return true
+      },
+      async jwt({ token, user, account }) {
+        if (user) {
+          const needsHydration =
+            account?.provider === 'google' ||
+            (user as { permissions?: string[] }).permissions === undefined
+          const hydrated = needsHydration ? await loadAuthenticatedUserById(user.id) : null
+          const source = hydrated || (user as any)
 
-        // Resolve Assigned Sovereign Territory from User Governance or Organization
-        let userTerritory = 'IN'
-        try {
-          const govSetting = await prisma.systemSetting.findUnique({
-            where: {
-              category_key: {
-                category: 'USER_GOVERNANCE',
-                key: user.id,
+          token.id = source.id || user.id
+          token.permissions = source.permissions ?? []
+          token.roles = source.roles ?? []
+          token.branchId = source.branchId ?? null
+          token.branch = source.branch ?? null
+          token.territoryCode = source.territoryCode ?? 'SA'
+          token.organizationId = source.organizationId ?? null
+          token.organization = source.organization ?? null
+          token.isSuperAdmin = Boolean(source.isSuperAdmin)
+        }
+        return token
+      },
+      async session({ session, token }) {
+        if (token && session.user) {
+          session.user.id = token.id
+          session.user.permissions = token.permissions
+          session.user.roles = token.roles
+          session.user.branchId = token.branchId
+          session.user.branch = token.branch as any
+          session.user.territoryCode = token.territoryCode as any
+          session.user.organizationId = token.organizationId
+          session.user.organization = token.organization
+          session.user.isSuperAdmin = token.isSuperAdmin
+        }
+        return session
+      },
+    },
+    events: {
+      async signIn({ user }) {
+        if (user?.id) {
+          await prisma.auditLog.create({
+            data: {
+              userId: user.id,
+              action: 'LOGIN',
+              entity: 'User',
+              entityId: user.id,
+              metadata: {
+                loginTime: new Date().toISOString(),
+                status: 'SUCCESS',
               },
             },
           })
-          if (govSetting?.value) {
-            const parsedGov = JSON.parse(govSetting.value)
-            if (Array.isArray(parsedGov.territories) && parsedGov.territories[0]) {
-              userTerritory = parsedGov.territories[0]
-            } else if (parsedGov.assignedPrivateNode) {
-              userTerritory = parsedGov.assignedPrivateNode
-            }
-          }
-        } catch {
-          // Fallback to org country
-        }
-
-        if (userTerritory === 'IN' && org?.country) {
-          userTerritory = resolveTerritoryCode(org.country)
-        }
-
-        const orgPayload = org
-          ? {
-              id: org.id,
-              name: org.name,
-              code: org.code,
-              slug: org.slug,
-              logoUrl: org.logoUrl,
-              watermarkUrl: org.watermarkUrl,
-              gstin: org.gstin,
-              dlNumber: org.dlNumber,
-              phone: org.phone,
-              address: org.address,
-              city: org.city,
-              state: org.state,
-              country: org.country,
-              currency: org.currency,
-              timezone: org.timezone,
-              territoryCode: userTerritory,
-              status: org.status,
-              subscriptionPlan: org.subscriptionPlan,
-              subscriptionExpiresAt: org.subscriptionExpiresAt ? org.subscriptionExpiresAt.toISOString() : null,
-            }
-          : null
-
-        const branchPayload = user.branch
-          ? {
-              id: user.branch.id,
-              name: user.branch.name,
-              code: user.branch.code,
-              invoicePrefix: user.branch.invoicePrefix,
-              city: user.branch.city,
-            }
-          : null
-
-        return {
-          id: user.id,
-          name: user.name,
-          email: user.email,
-          image: user.image,
-          permissions: [...new Set(permissions)],
-          roles,
-          branchId: user.branchId,
-          branch: branchPayload,
-          territoryCode: userTerritory,
-          organizationId: user.organizationId || org?.id || null,
-          organization: orgPayload,
-          isSuperAdmin: Boolean(user.isSuperAdmin),
         }
       },
-    }),
-  ],
-  callbacks: {
-    async jwt({ token, user }) {
-      if (user) {
-        token.id = user.id
-        token.permissions = (user as { permissions?: string[] }).permissions ?? []
-        token.roles = (user as { roles?: string[] }).roles ?? []
-        token.branchId = (user as { branchId?: string | null }).branchId ?? null
-        token.branch = (user as any).branch ?? null
-        token.territoryCode = (user as any).territoryCode ?? 'SA'
-        token.organizationId = (user as { organizationId?: string | null }).organizationId ?? null
-        token.organization = (user as { organization?: any }).organization ?? null
-        token.isSuperAdmin = Boolean((user as { isSuperAdmin?: boolean }).isSuperAdmin)
-      }
-      return token
-    },
-    async session({ session, token }) {
-      if (token && session.user) {
-        session.user.id = token.id
-        session.user.permissions = token.permissions
-        session.user.roles = token.roles
-        session.user.branchId = token.branchId
-        session.user.branch = token.branch as any
-        session.user.territoryCode = token.territoryCode as any
-        session.user.organizationId = token.organizationId
-        session.user.organization = token.organization
-        session.user.isSuperAdmin = token.isSuperAdmin
-      }
-      return session
-    },
-  },
-  events: {
-    async signIn({ user }) {
-      if (user?.id) {
-        await prisma.auditLog.create({
-          data: {
-            userId: user.id,
-            action: 'LOGIN',
-            entity: 'User',
-            entityId: user.id,
-            metadata: {
-              loginTime: new Date().toISOString(),
-              status: 'SUCCESS',
+      async signOut({ token }) {
+        // Audit log the sign out
+        if (token?.id) {
+          await prisma.auditLog.create({
+            data: {
+              userId: token.id,
+              action: 'LOGOUT',
+              entity: 'User',
+              entityId: token.id,
             },
-          },
-        })
-      }
+          })
+        }
+      },
     },
-    async signOut({ token }) {
-      // Audit log the sign out
-      if (token?.id) {
-        await prisma.auditLog.create({
-          data: {
-            userId: token.id,
-            action: 'LOGOUT',
-            entity: 'User',
-            entityId: token.id,
-          },
-        })
-      }
-    },
-  },
+  }
 }
+
+export const authOptions: NextAuthOptions = buildAuthOptions(
+  process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET
+    ? {
+        clientId: process.env.GOOGLE_CLIENT_ID,
+        clientSecret: process.env.GOOGLE_CLIENT_SECRET,
+      }
+    : null
+)

@@ -15,7 +15,7 @@ import {
 } from 'lucide-react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { signIn } from 'next-auth/react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
 
@@ -61,6 +61,48 @@ export function LoginForm() {
   const [totalDurationMs, setTotalDurationMs] = useState(0)
   const [showDiagnosticsDialog, setShowDiagnosticsDialog] = useState(false)
   const [diagnosticsData, setDiagnosticsData] = useState<any>(null)
+  const [googleAvailable, setGoogleAvailable] = useState(false)
+  const [isGoogleLoading, setIsGoogleLoading] = useState(false)
+
+  useEffect(() => {
+    fetch('/api/auth/providers')
+      .then((r) => r.json())
+      .then((providers) => {
+        setGoogleAvailable(Boolean(providers?.google))
+      })
+      .catch(() => {})
+  }, [])
+
+  useEffect(() => {
+    const err = searchParams.get('error')
+    if (!err) return
+    const messages: Record<string, string> = {
+      NoAccountForGoogle: 'No pharmacy or SuperAdmin account is registered for that Gmail address.',
+      AccountInactive: 'Your account has been deactivated. Contact your administrator.',
+      OrganizationSuspended: 'This Chemist Shop subscription has been suspended.',
+      AccountLocked: 'Your account is temporarily locked. Try again later or reset your password.',
+      GoogleEmailNotVerified: 'Your Google account email is not verified.',
+      OAuthAccountNotLinked: 'This email is linked to another sign-in method.',
+      AccessDenied: 'Google sign-in was denied or unauthorized.',
+    }
+    toast.error(messages[err] || 'Unable to sign in with Google. Please try again.')
+  }, [searchParams])
+
+  const handleGoogleSignIn = async () => {
+    if (!googleAvailable) {
+      toast.error(
+        'Google Sign-In is not configured yet. SuperAdmin can add Google OAuth Client ID & Secret in Platform Control Plane → Gmail & Email Setup.'
+      )
+      return
+    }
+    setIsGoogleLoading(true)
+    try {
+      await signIn('google', { callbackUrl })
+    } catch {
+      toast.error('Failed to initiate Google Sign-In')
+      setIsGoogleLoading(false)
+    }
+  }
 
   const getInitialThreads = (): ThreadItem[] => [
     {
@@ -380,7 +422,7 @@ export function LoginForm() {
               <Button
                 type="submit"
                 className="w-full bg-gradient-to-r from-teal-800 to-teal-700 hover:from-teal-900 hover:to-teal-800 text-white font-medium shadow-teal-glow transition-all"
-                disabled={isExecutingThreads || isSubmitting}
+                disabled={isExecutingThreads || isSubmitting || isGoogleLoading}
               >
                 {isExecutingThreads || isSubmitting ? (
                   <>
@@ -389,6 +431,51 @@ export function LoginForm() {
                   </>
                 ) : (
                   'Sign In to Dispensary Terminal'
+                )}
+              </Button>
+
+              <div className="relative flex w-full items-center py-0.5">
+                <div className="flex-grow border-t border-border/70" />
+                <span className="mx-2.5 shrink-0 text-[10px] uppercase tracking-wider text-muted-foreground">
+                  or continue with Gmail
+                </span>
+                <div className="flex-grow border-t border-border/70" />
+              </div>
+
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleGoogleSignIn}
+                disabled={isExecutingThreads || isSubmitting || isGoogleLoading}
+                className="w-full font-medium gap-2"
+              >
+                {isGoogleLoading ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Connecting to Google...
+                  </>
+                ) : (
+                  <>
+                    <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
+                      <path
+                        fill="#4285F4"
+                        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+                      />
+                      <path
+                        fill="#34A853"
+                        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+                      />
+                      <path
+                        fill="#FBBC05"
+                        d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+                      />
+                      <path
+                        fill="#EA4335"
+                        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+                      />
+                    </svg>
+                    <span>Continue with Google (Gmail)</span>
+                  </>
                 )}
               </Button>
 

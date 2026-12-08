@@ -33,14 +33,28 @@ interface PublicEmailSmtpConfig {
   source: 'database' | 'env' | 'none'
 }
 
+interface PublicGoogleOAuthConfig {
+  clientId: string
+  enabled: boolean
+  hasClientSecret: boolean
+  isConfigured: boolean
+  source: 'database' | 'env' | 'none'
+}
+
 export function GmailSmtpPanel() {
   const toast = useToast()
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [testing, setTesting] = useState(false)
   const [showPassword, setShowPassword] = useState(false)
+  const [savingOAuth, setSavingOAuth] = useState(false)
+  const [showClientSecret, setShowClientSecret] = useState(false)
 
   const [config, setConfig] = useState<PublicEmailSmtpConfig | null>(null)
+  const [oauthConfig, setOauthConfig] = useState<PublicGoogleOAuthConfig | null>(null)
+  const [oauthClientId, setOauthClientId] = useState('')
+  const [oauthClientSecret, setOauthClientSecret] = useState('')
+  const [oauthEnabled, setOauthEnabled] = useState(true)
   const [host, setHost] = useState('smtp.gmail.com')
   const [port, setPort] = useState('587')
   const [user, setUser] = useState('')
@@ -58,9 +72,12 @@ export function GmailSmtpPanel() {
   const loadConfig = useCallback(async () => {
     setLoading(true)
     try {
-      const res = await fetch('/api/platform/email-config', { cache: 'no-store' })
-      const data = await res.json()
-      if (!res.ok || !data.success) {
+      const [smtpRes, oauthRes] = await Promise.all([
+        fetch('/api/platform/email-config', { cache: 'no-store' }),
+        fetch('/api/platform/google-oauth', { cache: 'no-store' }),
+      ])
+      const data = await smtpRes.json()
+      if (!smtpRes.ok || !data.success) {
         throw new Error(data.error || 'Failed to load Gmail SMTP configuration')
       }
       const cfg: PublicEmailSmtpConfig = data.config
@@ -72,12 +89,60 @@ export function GmailSmtpPanel() {
       setFromName(cfg.fromName || 'Metapharsic PharmaCare')
       setEnabled(cfg.enabled)
       setPassword('')
+
+      const oauthData = await oauthRes.json().catch(() => null)
+      if (oauthRes.ok && oauthData?.success && oauthData.config) {
+        const oc: PublicGoogleOAuthConfig = oauthData.config
+        setOauthConfig(oc)
+        setOauthClientId(oc.clientId || '')
+        setOauthEnabled(oc.enabled)
+        setOauthClientSecret('')
+      }
     } catch (err: any) {
       toast.error('Failed to load SMTP config', err?.message || 'Could not fetch email settings')
     } finally {
       setLoading(false)
     }
   }, [toast])
+
+  const handleSaveOAuth = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!oauthClientId.trim()) {
+      toast.error('Client ID Required', 'Enter your Google Cloud OAuth 2.0 Client ID.')
+      return
+    }
+    if (!oauthConfig?.hasClientSecret && !oauthClientSecret.trim()) {
+      toast.error('Client Secret Required', 'Enter your Google OAuth Client Secret.')
+      return
+    }
+
+    setSavingOAuth(true)
+    try {
+      const res = await fetch('/api/platform/google-oauth', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          clientId: oauthClientId.trim(),
+          clientSecret: oauthClientSecret.trim() || undefined,
+          enabled: oauthEnabled,
+        }),
+      })
+      const data = await res.json()
+      if (!res.ok || !data.success) {
+        throw new Error(data.error || 'Failed to save Google OAuth settings')
+      }
+      setOauthConfig(data.config)
+      setOauthClientSecret('')
+      toast.success(
+        'Google Sign-In Saved',
+        data.message || 'Continue with Google is now active on /login.'
+      )
+    } catch (err: any) {
+      toast.error('Save Failed', err?.message || 'Unable to save Google OAuth configuration')
+    } finally {
+      setSavingOAuth(false)
+    }
+  }
 
   useEffect(() => {
     loadConfig()
@@ -481,6 +546,115 @@ export function GmailSmtpPanel() {
           </Card>
         </div>
       </div>
+
+      {/* Google OAuth (Continue with Google on /login) */}
+      <Card>
+        <CardHeader>
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <CardTitle className="text-base flex items-center gap-2">
+                <ShieldCheck className="h-4 w-4 text-blue-600" />
+                Sign in with Google (Gmail OAuth for SuperAdmin &amp; Staff)
+              </CardTitle>
+              <CardDescription>
+                Allows existing SuperAdmin and pharmacy staff accounts to sign in on{' '}
+                <span className="font-mono text-foreground">/login</span> using their verified Gmail account.
+              </CardDescription>
+            </div>
+            {oauthConfig?.isConfigured ? (
+              <Badge className="bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5 py-1 px-2.5 w-fit">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                Google Sign-In Active
+              </Badge>
+            ) : (
+              <Badge variant="outline" className="gap-1.5 py-1 px-2.5 w-fit">
+                <AlertTriangle className="h-3.5 w-3.5 text-amber-600" />
+                OAuth Not Configured
+              </Badge>
+            )}
+          </div>
+        </CardHeader>
+        <CardContent>
+          <form onSubmit={handleSaveOAuth} className="space-y-4">
+            <div className="rounded-lg border bg-muted/30 p-3 text-xs space-y-1">
+              <p className="font-medium text-foreground">Authorized Redirect URI (copy into Google Cloud Console):</p>
+              <p className="font-mono text-[11px] break-all select-all text-emerald-700 dark:text-emerald-400">
+                {typeof window !== 'undefined'
+                  ? `${window.location.origin}/api/auth/callback/google`
+                  : 'https://pharmacy.metapharsic.cloud/api/auth/callback/google'}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="space-y-1.5">
+                <Label htmlFor="google-client-id">Google OAuth Client ID</Label>
+                <Input
+                  id="google-client-id"
+                  value={oauthClientId}
+                  onChange={(e) => setOauthClientId(e.target.value)}
+                  placeholder="xxxxxxxxxxxx-xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.apps.googleusercontent.com"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="google-client-secret" className="flex items-center justify-between">
+                  <span>Google OAuth Client Secret</span>
+                  {oauthConfig?.hasClientSecret && (
+                    <span className="text-[11px] font-normal text-emerald-600">Secret saved</span>
+                  )}
+                </Label>
+                <div className="relative">
+                  <Input
+                    id="google-client-secret"
+                    type={showClientSecret ? 'text' : 'password'}
+                    value={oauthClientSecret}
+                    onChange={(e) => setOauthClientSecret(e.target.value)}
+                    placeholder={
+                      oauthConfig?.hasClientSecret
+                        ? 'Leave blank to keep existing Client Secret'
+                        : 'GOCSPX-...'
+                    }
+                    className="pr-10"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowClientSecret((prev) => !prev)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                    aria-label={showClientSecret ? 'Hide secret' : 'Show secret'}
+                  >
+                    {showClientSecret ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pt-1">
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={oauthEnabled}
+                  onChange={(e) => setOauthEnabled(e.target.checked)}
+                  className="h-4 w-4 accent-emerald-600 rounded"
+                />
+                <span className="text-sm font-medium">Enable &ldquo;Continue with Google&rdquo; on Login</span>
+              </label>
+
+              <Button type="submit" disabled={savingOAuth} variant="outline">
+                {savingOAuth ? (
+                  <>
+                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                    Saving Google OAuth...
+                  </>
+                ) : (
+                  <>
+                    <ShieldCheck className="h-4 w-4 mr-2" />
+                    Save Google Sign-In Settings
+                  </>
+                )}
+              </Button>
+            </div>
+          </form>
+        </CardContent>
+      </Card>
     </div>
   )
 }
