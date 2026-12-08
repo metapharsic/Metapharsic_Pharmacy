@@ -109,7 +109,7 @@ export async function saveGoogleOAuthConfig(input: {
           category: GOOGLE_OAUTH_CATEGORY,
           key: entry.key,
           value: entry.value,
-          description: `Platform Google OAuth setting: ${entry.key}`,
+          label: `Platform Google OAuth setting: ${entry.key}`,
         },
       })
     )
