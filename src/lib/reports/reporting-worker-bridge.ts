@@ -69,7 +69,9 @@ function getFallbackWorker() {
   if (!fallbackWorker) {
     try {
       const p = getReportingWorkerPath()
-      fallbackWorker = require(p)
+      // Use indirect require so webpack does not emit a critical-dependency warning
+      const nodeRequire = eval('require') as NodeRequire
+      fallbackWorker = nodeRequire(p)
     } catch {
       fallbackWorker = require('./workers/reporting-analytics.worker.js')
     }

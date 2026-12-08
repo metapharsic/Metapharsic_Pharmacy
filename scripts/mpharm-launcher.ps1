@@ -328,10 +328,25 @@ if ($hasBuild -and -not $Dev) {
     } catch {}
 }
 
+function Invoke-LoggedCommand {
+    param([string]$Command)
+    $prevPref = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        & cmd.exe /c "$Command 2>&1" | Tee-Object -FilePath $traceFile -Append
+        return $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prevPref
+    }
+}
+
 if ($Rebuild -or $needsRebuild -or (-not $hasBuild -and -not $Dev)) {
     Log-Message "Pre-compiling production bundle for instant page loads..." "BUILD" ([ConsoleColor]::Magenta)
-    & cmd.exe /c "npm run build" 2>&1 | Tee-Object -FilePath $traceFile -Append
-    $hasBuild = (Test-Path $nextDir) -and (Test-Path $buildIdFile)
+    $buildExitCode = Invoke-LoggedCommand -Command "npm run build"
+    if ($buildExitCode -ne 0) {
+        Log-Message "Production build failed with exit code $buildExitCode. Falling back to dev mode if needed." "WARN" ([ConsoleColor]::Yellow)
+    }
+    $hasBuild = ($buildExitCode -eq 0) -and (Test-Path $nextDir) -and (Test-Path $buildIdFile)
 }
 
 $launchCmd = ""
@@ -375,19 +390,17 @@ try {
 $exitCode = 0
 try {
     Ensure-PortAvailable -TargetPort $Port
-    & cmd.exe /c $launchCmd 2>&1 | Tee-Object -FilePath $traceFile -Append
-    $exitCode = $LASTEXITCODE
+    $exitCode = Invoke-LoggedCommand -Command $launchCmd
 
     # Self-healing clean rebuild if production bundle was invalid or missing modules
     if ($exitCode -ne 0 -and $hasBuild -and -not $Dev) {
         Log-Message "Production bundle experienced runtime module errors. Initiating self-healing clean rebuild..." "RECOVERY" ([ConsoleColor]::Yellow)
         Remove-Item -Path $nextDir -Recurse -Force -ErrorAction SilentlyContinue
-        & cmd.exe /c "npm run build" 2>&1 | Tee-Object -FilePath $traceFile -Append
-        if ((Test-Path (Join-Path $nextDir "BUILD_ID"))) {
+        $rebuildCode = Invoke-LoggedCommand -Command "npm run build"
+        if (($rebuildCode -eq 0) -and (Test-Path (Join-Path $nextDir "BUILD_ID"))) {
             Log-Message "Clean rebuild succeeded. Re-launching production server..." "RECOVERY" ([ConsoleColor]::Green)
             Ensure-PortAvailable -TargetPort $Port
-            & cmd.exe /c $launchCmd 2>&1 | Tee-Object -FilePath $traceFile -Append
-            $exitCode = $LASTEXITCODE
+            $exitCode = Invoke-LoggedCommand -Command $launchCmd
         }
     }
 
