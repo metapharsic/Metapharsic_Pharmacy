@@ -36,7 +36,10 @@ classDef pk stroke:#16a34a,fill:#f0fdf4
     Decimal totalAmount
     Decimal amountPaid
     Decimal balanceDue
+    String doctorName "optional"
     String notes "optional"
+    String upiQrData "optional"
+    Boolean thermalSlipPrinted
     String createdById
     DateTime cancelledAt "optional"
     String cancelledReason "optional"
@@ -51,6 +54,9 @@ classDef pk stroke:#16a34a,fill:#f0fdf4
     String productName
     String productSku
     Int quantity
+    Int billedUnits
+    Int looseUnits
+    Int totalBaseQty
     Decimal unitPrice
     Decimal discountPercent
     Decimal discountAmount
@@ -91,6 +97,7 @@ classDef pk stroke:#16a34a,fill:#f0fdf4
     String patientName
     Int patientAge "optional"
     String patientPhone "optional"
+    String doctorId "optional"
     String doctorName "optional"
     String doctorRegNumber "optional"
     DateTime prescriptionDate "optional"
@@ -182,6 +189,7 @@ classDef pk stroke:#16a34a,fill:#f0fdf4
 
     Customer {
     String id
+    String organizationId "optional"
     String name
     String phone "optional"
     String email "optional"
@@ -213,6 +221,7 @@ classDef pk stroke:#16a34a,fill:#f0fdf4
 
     Supplier {
     String id
+    String organizationId "optional"
     String name
     String contactPerson "optional"
     String phone "optional"
@@ -283,6 +292,8 @@ classDef pk stroke:#16a34a,fill:#f0fdf4
     }
 
     Ledger {
+    String group "optional"
+    String organizationId "optional"
     String id
     String code
     String name
@@ -375,24 +386,24 @@ classDef pk stroke:#16a34a,fill:#f0fdf4
 | Model | Table | Fields | Notes |
 |---|---|---|---|
 | `Payment` | `payments` | 14 |  |
-| `Sale` | `sales` | 31 |  |
-| `SaleItem` | `sale_items` | 23 |  |
+| `Sale` | `sales` | 37 |  |
+| `SaleItem` | `sale_items` | 26 |  |
 | `SaleItemBatch` | `sale_item_batches` | 7 |  |
 | `HeldBill` | `held_bills` | 8 |  |
-| `Prescription` | `prescriptions` | 21 |  |
+| `Prescription` | `prescriptions` | 23 |  |
 | `PrescriptionImage` | `prescription_images` | 8 |  |
 | `Purchase` | `purchases` | 26 |  |
 | `PurchaseItem` | `purchase_items` | 21 |  |
 | `PurchaseReturn` | `purchase_returns` | 13 |  |
 | `PurchaseReturnItem` | `purchase_return_items` | 9 |  |
-| `Customer` | `customers` | 22 |  |
+| `Customer` | `customers` | 25 |  |
 | `CustomerLedger` | `customer_ledgers` | 11 |  |
-| `Supplier` | `suppliers` | 25 |  |
+| `Supplier` | `suppliers` | 27 |  |
 | `SupplierLedger` | `supplier_ledgers` | 11 |  |
 | `CreditNote` | `credit_notes` | 11 |  |
 | `SaleReturn` | `sale_returns` | 17 |  |
 | `SaleReturnItem` | `sale_return_items` | 10 |  |
-| `Ledger` | `ledgers` | 11 |  |
+| `Ledger` | `ledgers` | 14 |  |
 | `LedgerEntry` | `ledger_entries` | 11 |  |
 | `Notification` | `notifications` | 10 |  |
 | `NotificationPreference` | `notification_preferences` | 8 |  |

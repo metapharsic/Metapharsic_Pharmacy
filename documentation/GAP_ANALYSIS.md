@@ -54,10 +54,10 @@
 
 ### Category C: Defect & Issue Logs Out of Sync
 - `documentation/Bug_Defect_Reports.md` contained only an empty template row (`BUG-001 | [Title]`), missing the 7 `tests/BugList.xlsx` product/inventory defects (fixed in `e5cc15f` / `d1cf71e`) and the Forgot Password / Gmail SMTP / MFA QR fixes.
-- `documentation/Known_Issues_Log.md` lacked current operational notes (Google Cloud OAuth Client ID/Secret requirement in `/platform?tab=smtp`, and 1 pre-existing test arg mismatch in `src/app/api/products/import/route.test.ts`).
+- `documentation/Known_Issues_Log.md` lacked current operational notes (Google Cloud OAuth Client ID/Secret requirement in `/platform?tab=smtp`; `import/route.test.ts` 3rd-arg assertion mismatch was subsequently fixed in `Known_Issues_Log.md` & `route.test.ts`).
 
 ### Category D: Architecture & Graphify Diagrams (`documentation/graphify/`)
-- `documentation/graphify/README.md` and 11 graph files under `documentation/graphify/graphs/` reflect the October 25, 2026 snapshot prior to Sovereign Territories, Purchase Bill Scanning, Platform Gmail/OAuth/2FA QR, and Camera Drawer modules. Marked for incremental refresh alongside `PROGRESS.md`.
+- Regenerated `documentation/graphify/graphs/*.md` and `viewer.html` via `npm run graphify` directly from the live `src/**` and `prisma/schema.prisma` codebase.
 
 ---
 

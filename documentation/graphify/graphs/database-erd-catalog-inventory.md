@@ -8,6 +8,7 @@ classDef pk stroke:#16a34a,fill:#f0fdf4
 
     Category {
     String id
+    String organizationId "optional"
     String name
     String slug
     String description "optional"
@@ -21,8 +22,11 @@ classDef pk stroke:#16a34a,fill:#f0fdf4
 
     Product {
     String id
+    String organizationId "optional"
     String name
+    String nameAr "optional"
     String genericName "optional"
+    String genericNameAr "optional"
     String sku
     String barcode "optional"
     String description "optional"
@@ -33,6 +37,7 @@ classDef pk stroke:#16a34a,fill:#f0fdf4
     Int tabsPerStrip "optional"
     String packSize "optional"
     String hsnCode "optional"
+    Decimal dpcoCeiling "optional"
     Decimal gstRate
     Decimal cgstRate
     Decimal sgstRate
@@ -40,7 +45,9 @@ classDef pk stroke:#16a34a,fill:#f0fdf4
     Boolean isGstExempt
     Decimal mrp
     Decimal ptr "optional"
+    Decimal pts "optional"
     Decimal costPrice "optional"
+    String rackId "optional"
     Int minStockLevel
     Int maxStockLevel "optional"
     Int reorderLevel
@@ -72,6 +79,7 @@ classDef pk stroke:#16a34a,fill:#f0fdf4
     String branchId
     String referenceType
     String referenceId
+    String referenceLineId
     String invoiceNumber
     DateTime invoiceDate
     String partyGstin "optional"
@@ -91,6 +99,7 @@ classDef pk stroke:#16a34a,fill:#f0fdf4
 
     HsnCode {
     String id
+    String organizationId "optional"
     String code
     String description
     Decimal gstRate
@@ -146,6 +155,7 @@ classDef pk stroke:#16a34a,fill:#f0fdf4
     Int quantity
     String reason
     String notes "optional"
+    String evidenceFileId "optional"
     String approvedById "optional"
     DateTime approvedAt "optional"
     String createdById
@@ -158,7 +168,10 @@ classDef pk stroke:#16a34a,fill:#f0fdf4
     String batchNumber
     DateTime manufacturingDate "optional"
     DateTime expiryDate
+    Decimal dpcoCeiling "optional"
     Decimal purchasePrice
+    Decimal ptr "optional"
+    Decimal pts "optional"
     Decimal mrp
     Int quantity
     Int reservedQuantity
@@ -205,7 +218,7 @@ classDef pk stroke:#16a34a,fill:#f0fdf4
 
 | Enum | Values |
 |---|---|
-| `DrugSchedule` | `NONE`, `H`, `H1`, `X`, `G`, `J` |
+| `DrugSchedule` | `NONE`, `H`, `H1`, `X`, `G`, `J`, `NARCOTIC_NDPS` |
 | `MovementType` | `IN`, `OUT`, `ADJUSTMENT`, `RETURN_IN`, `RETURN_OUT`, `TRANSFER`, `WRITE_OFF` |
 | `AdjustmentType` | `PHYSICAL_COUNT`, `DAMAGE`, `THEFT`, `EXPIRY`, `CORRECTION`, `OPENING_STOCK` |
 | `AdjustmentStatus` | `PENDING`, `APPROVED`, `REJECTED` |
@@ -216,17 +229,17 @@ classDef pk stroke:#16a34a,fill:#f0fdf4
 
 | Model | Table | Fields | Notes |
 |---|---|---|---|
-| `Category` | `categories` | 13 |  |
-| `Product` | `products` | 39 |  |
+| `Category` | `categories` | 15 |  |
+| `Product` | `products` | 50 |  |
 | `ProductBarcode` | `product_barcodes` | 7 |  |
 | `ProductCategory` | `product_categories` | 5 |  |
-| `GstTransaction` | `gst_transactions` | 20 |  |
-| `HsnCode` | `hsn_codes` | 11 |  |
+| `GstTransaction` | `gst_transactions` | 21 |  |
+| `HsnCode` | `hsn_codes` | 12 |  |
 | `TaxRate` | `tax_rates` | 9 |  |
 | `Inventory` | `inventory` | 10 |  |
 | `InventoryMovement` | `inventory_movements` | 14 |  |
-| `StockAdjustment` | `stock_adjustments` | 14 |  |
-| `Batch` | `batches` | 24 |  |
+| `StockAdjustment` | `stock_adjustments` | 17 |  |
+| `Batch` | `batches` | 28 |  |
 | `BatchDisposal` | `batch_disposals` | 8 |  |
 | `BatchStatusLog` | `batch_status_log` | 8 |  |
 

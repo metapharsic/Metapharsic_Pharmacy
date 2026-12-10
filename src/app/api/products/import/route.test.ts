@@ -121,7 +121,8 @@ describe('POST /api/products/import', () => {
 
     expect(mockedImportProductsFromCsv).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'products.csv', type: 'text/csv' }),
-      'u1'
+      'u1',
+      null
     )
     expect(mockedAuditLog).toHaveBeenCalledWith(
       expect.objectContaining({
