@@ -125,7 +125,12 @@ export async function POST(req: NextRequest) {
       createdById: userId,
       categoryIds: data.categoryIds,
       barcodes: data.barcodes,
-      initialBatch: data.initialBatch,
+      initialBatch: data.initialBatch
+        ? {
+            ...data.initialBatch,
+            branchId: data.initialBatch.branchId || user.branchId || undefined,
+          }
+        : undefined,
     })
 
     // Audit

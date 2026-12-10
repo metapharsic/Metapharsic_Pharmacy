@@ -867,7 +867,10 @@ export async function createProduct(
       let branchId = initialBatch.branchId
       if (!branchId) {
         const defaultBranch = await tx.branch.findFirst({
-          where: { isActive: true },
+          where: {
+            isActive: true,
+            ...(product.organizationId ? { organizationId: product.organizationId } : {}),
+          },
           select: { id: true },
         })
         branchId = defaultBranch?.id ?? 'default-branch'
@@ -927,11 +930,14 @@ export async function createProduct(
         },
       })
 
-      if (initialBatch.rack) {
-        await tx.product.update({
-          where: { id: product.id },
-          data: { rack: initialBatch.rack },
-        })
+      if (initialBatch.rack && initialBatch.rack.trim().length > 0) {
+        const resolvedRackId = await resolveProductRackId(tx, initialBatch.rack, branchId)
+        if (resolvedRackId) {
+          await tx.product.update({
+            where: { id: product.id },
+            data: { rackId: resolvedRackId },
+          })
+        }
       }
     }
 
@@ -942,9 +948,52 @@ export async function createProduct(
         categories: { include: { category: true } },
         barcodes: true,
         hsnCodeRef: true,
+        rack: true,
       },
     })
   })
+}
+
+async function resolveProductRackId(
+  db: Prisma.TransactionClient | typeof prisma,
+  rawRack: string | null | undefined,
+  preferredBranchId?: string | null
+): Promise<string | null> {
+  if (!rawRack || typeof rawRack !== 'string' || rawRack.trim().length === 0) {
+    return null
+  }
+  const trimmed = rawRack.trim().toUpperCase()
+  const parts = trimmed.split('-')
+  const code = parts[0] || trimmed
+  const shelfNumber = parts.slice(1).join('-') || 'S1'
+
+  let branchId = preferredBranchId || undefined
+  if (!branchId) {
+    const defaultBranch = await db.branch.findFirst({
+      where: { isActive: true },
+      select: { id: true },
+    })
+    branchId = defaultBranch?.id ?? 'default-branch'
+  }
+
+  const rackRec = await db.rack.upsert({
+    where: {
+      branchId_code_shelfNumber: {
+        branchId,
+        code,
+        shelfNumber,
+      },
+    },
+    create: {
+      branchId,
+      code,
+      shelfNumber,
+      description: trimmed,
+    },
+    update: {},
+  })
+
+  return rackRec.id
 }
 
 export async function updateProduct(
@@ -957,33 +1006,7 @@ export async function updateProduct(
   const { categoryIds, barcodes, rack: rawRack, ...productData } = data as any
 
   if (rawRack !== undefined) {
-    if (rawRack && typeof rawRack === 'string' && rawRack.trim().length > 0) {
-      const trimmed = rawRack.trim().toUpperCase()
-      const parts = trimmed.split('-')
-      const code = parts[0] || trimmed
-      const shelfNumber = parts[1] || 'S1'
-      const defaultBranch = await prisma.branch.findFirst({ select: { id: true } })
-      const branchId = defaultBranch?.id ?? 'default-branch'
-      const rackRec = await prisma.rack.upsert({
-        where: {
-          branchId_code_shelfNumber: {
-            branchId,
-            code,
-            shelfNumber,
-          },
-        },
-        create: {
-          branchId,
-          code,
-          shelfNumber,
-          description: trimmed,
-        },
-        update: {},
-      })
-      productData.rackId = rackRec.id
-    } else {
-      productData.rackId = null
-    }
+    productData.rackId = await resolveProductRackId(prisma, rawRack, productData.branchId)
   }
 
   return prisma.$transaction(async (tx) => {

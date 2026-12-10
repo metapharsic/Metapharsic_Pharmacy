@@ -7,6 +7,7 @@
 // ─────────────────────────────────────────────────────────────
 import { zodResolver } from '@hookform/resolvers/zod'
 import {
+  AlertTriangle,
   Barcode,
   CheckCircle2,
   Cpu,
@@ -17,9 +18,11 @@ import {
   Plus,
   Scan,
   Sparkles,
+  Store,
   Trash2,
 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
+import { useSession } from 'next-auth/react'
 import { useEffect, useState } from 'react'
 import { useFieldArray, useForm } from 'react-hook-form'
 import type { z } from 'zod'
@@ -124,10 +127,26 @@ export function ProductForm({ initialData, onSuccess, onCancel, successHref }: P
   const defaultIsExempt =
     initialData?.isGstExempt ?? (isIndia ? false : taxProfile.zeroRatedMedicines)
   const toast = useToast()
+  const { data: session } = useSession()
   const isEditing = Boolean(initialData?.id)
+
+  const PHARMACY_UNITS = [
+    'Strip',
+    'Bottle',
+    'Tube',
+    'Vial',
+    'Ampoule',
+    'Sachet',
+    'Box',
+    'Piece',
+    'Drop',
+    'Inhaler',
+    'Jar',
+  ] as const
 
   const [categories, setCategories] = useState<CategoryOption[]>([])
   const [hsnCodes, setHsnCodes] = useState<HsnCodeOption[]>([])
+  const [branches, setBranches] = useState<Array<{ id: string; name: string; code?: string }>>([])
   const [loadingOptions, setLoadingOptions] = useState(true)
 
   // ─── Multi-Thread Strip & Barcode Scanner Integration ───────
@@ -141,6 +160,7 @@ export function ProductForm({ initialData, onSuccess, onCancel, successHref }: P
     purchasePrice: number
     mrp: number
     rack: string
+    branchId: string
   }>({
     batchNumber: '',
     expiryDate: '',
@@ -149,6 +169,7 @@ export function ProductForm({ initialData, onSuccess, onCancel, successHref }: P
     purchasePrice: 0,
     mrp: 0,
     rack: 'A1-SHELF-01',
+    branchId: '',
   })
 
   // Physical USB / Bluetooth Barcode Scanner listener (identical to billing POS)
@@ -200,7 +221,8 @@ export function ProductForm({ initialData, onSuccess, onCancel, successHref }: P
 
     // Auto-populate & enable initial inventory loading
     setLoadIntoInventory(true)
-    setInitialBatch({
+    setInitialBatch((prev) => ({
+      ...prev,
       batchNumber: entity.initialBatch.batchNumber,
       expiryDate: entity.initialBatch.expiryDate,
       manufacturingDate: entity.initialBatch.manufacturingDate || '',
@@ -208,7 +230,7 @@ export function ProductForm({ initialData, onSuccess, onCancel, successHref }: P
       purchasePrice: entity.initialBatch.purchasePrice,
       mrp: entity.initialBatch.mrp,
       rack: entity.initialBatch.rack,
-    })
+    }))
   }
 
   // Direct commit to inventory from scanner modal
@@ -337,26 +359,39 @@ export function ProductForm({ initialData, onSuccess, onCancel, successHref }: P
     }
   }
 
-  // Load options
+  // Load options & active store branches
   useEffect(() => {
     Promise.all([
       fetch('/api/categories/options').then((r) => r.json()),
       fetch('/api/hsn-codes').then((r) => r.json()),
+      fetch('/api/branches').then((r) => r.json()).catch(() => ({ success: false })),
     ])
-      .then(([catJson, hsnJson]) => {
+      .then(([catJson, hsnJson, branchJson]) => {
         if (catJson.success) {
           setCategories(catJson.data as CategoryOption[])
-          if (initialData && initialData.categories.length === 0) {
-            // no-op; store on submit
-          }
         }
         if (hsnJson.success) {
           setHsnCodes(hsnJson.data as HsnCodeOption[])
         }
+        const branchList: Array<{ id: string; name: string; code?: string; isActive?: boolean }> =
+          Array.isArray(branchJson?.data)
+            ? branchJson.data
+            : Array.isArray(branchJson?.branches)
+              ? branchJson.branches
+              : []
+        const activeBranches = branchList.filter((b) => b.isActive !== false)
+        setBranches(activeBranches)
+        const preferredBranchId =
+          session?.user?.branchId || activeBranches[0]?.id || ''
+        if (preferredBranchId) {
+          setInitialBatch((prev) =>
+            prev.branchId ? prev : { ...prev, branchId: preferredBranchId }
+          )
+        }
       })
       .catch(() => toast.error('Failed to load categories or HSN codes'))
       .finally(() => setLoadingOptions(false))
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [session?.user?.branchId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function onSubmit(raw: ProductFormValues) {
     // Normalize empty numeric inputs (NaN from empty fields) to undefined
@@ -380,6 +415,7 @@ export function ProductForm({ initialData, onSuccess, onCancel, successHref }: P
         quantity: Number(initialBatch.quantity) || 1,
         purchasePrice: Number(data.costPrice) || Number(initialBatch.purchasePrice),
         mrp: Number(data.mrp) || Number(initialBatch.mrp),
+        branchId: initialBatch.branchId || session?.user?.branchId || undefined,
         rack: initialBatch.rack,
       }
     }
@@ -547,11 +583,15 @@ export function ProductForm({ initialData, onSuccess, onCancel, successHref }: P
             />
           </div>
           <div className="space-y-1">
-            <Label htmlFor="product-pack">Pack Size</Label>
+            <Label htmlFor="product-pack">Packaging Label (Pack Size)</Label>
             <Input
               id="product-pack"
               {...register('packSize')}
-              placeholder="e.g. 10 tablets or 100ml"
+              placeholder={
+                ['Strip', 'Box'].includes(watch('unitOfMeasure') || 'Strip')
+                  ? 'e.g. 1 Strip of 10 Tabs'
+                  : 'e.g. 60 ml Bottle or 15 g Tube'
+              }
             />
           </div>
         </div>
@@ -583,11 +623,13 @@ export function ProductForm({ initialData, onSuccess, onCancel, successHref }: P
             <Label>Drug Schedule *</Label>
             <Select
               value={watch('drugSchedule')}
-              onValueChange={(v) =>
-                setValue('drugSchedule', v as ProductFormValues['drugSchedule'], {
-                  shouldValidate: true,
-                })
-              }
+              onValueChange={(v) => {
+                const sched = v as ProductFormValues['drugSchedule']
+                setValue('drugSchedule', sched, { shouldValidate: true })
+                if (sched === 'H' || sched === 'H1' || sched === 'X') {
+                  setValue('isPrescriptionRequired', true, { shouldValidate: true })
+                }
+              }}
             >
               <SelectTrigger>
                 <SelectValue />
@@ -602,22 +644,74 @@ export function ProductForm({ initialData, onSuccess, onCancel, successHref }: P
             </Select>
           </div>
           <div className="space-y-1">
-            <Label htmlFor="product-uom">Unit of Measure *</Label>
-            <Input id="product-uom" {...register('unitOfMeasure')} placeholder="Strip" />
+            <Label>Unit of Measure *</Label>
+            <Select
+              value={watch('unitOfMeasure') || 'Strip'}
+              onValueChange={(v) => {
+                setValue('unitOfMeasure', v, { shouldValidate: true })
+                const isStripUnit = v === 'Strip' || v === 'Box'
+                if (!isStripUnit) {
+                  setValue('tabsPerStrip', undefined)
+                }
+              }}
+            >
+              <SelectTrigger id="product-uom">
+                <SelectValue placeholder="Select unit..." />
+              </SelectTrigger>
+              <SelectContent>
+                {[
+                  ...PHARMACY_UNITS,
+                  ...(watch('unitOfMeasure') &&
+                  !(PHARMACY_UNITS as readonly string[]).includes(watch('unitOfMeasure'))
+                    ? [watch('unitOfMeasure')]
+                    : []),
+                ].map((unit) => (
+                  <SelectItem key={unit} value={unit}>
+                    {unit}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             {errors.unitOfMeasure && (
               <p className="text-xs text-destructive">{errors.unitOfMeasure.message}</p>
             )}
           </div>
-          <div className="space-y-1">
-            <Label htmlFor="product-tabs">Tabs per Strip</Label>
-            <Input
-              id="product-tabs"
-              type="number"
-              min={0}
-              {...register('tabsPerStrip', { valueAsNumber: true })}
-              {...numeric}
-            />
-          </div>
+          {['Strip', 'Box'].includes(watch('unitOfMeasure') || 'Strip') ? (
+            <div className="space-y-1">
+              <Label htmlFor="product-tabs">Tabs / Caps per Strip</Label>
+              <Input
+                id="product-tabs"
+                type="number"
+                min={0}
+                placeholder="e.g. 10 or 15"
+                {...register('tabsPerStrip', {
+                  valueAsNumber: true,
+                  onChange: (e) => {
+                    const count = parseInt(e.target.value, 10)
+                    const currentPack = (watch('packSize') || '').trim()
+                    const uom = watch('unitOfMeasure') || 'Strip'
+                    if (
+                      count > 0 &&
+                      (!currentPack || /^1\s+(Strip|Box)\s+of\s+\d+\s+Tabs$/i.test(currentPack))
+                    ) {
+                      setValue('packSize', `1 ${uom} of ${count} Tabs`)
+                    }
+                  },
+                })}
+                {...numeric}
+              />
+            </div>
+          ) : (
+            <div className="space-y-1">
+              <Label htmlFor="product-net-vol">Net Volume / Weight</Label>
+              <Input
+                id="product-net-vol"
+                value={watch('packSize') || ''}
+                onChange={(e) => setValue('packSize', e.target.value, { shouldValidate: true })}
+                placeholder="e.g. 60 ml, 100 ml, 15 g"
+              />
+            </div>
+          )}
           <div className="flex items-end gap-4 pb-1">
             <Checkbox
               id="product-rx"
@@ -1053,8 +1147,58 @@ export function ProductForm({ initialData, onSuccess, onCancel, successHref }: P
             </div>
           </div>
 
+          {!loadIntoInventory && (
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 rounded-lg border border-amber-300 dark:border-amber-800/70 bg-amber-50/70 dark:bg-amber-950/30 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 text-amber-600 shrink-0" />
+                <span>
+                  Initial batch loading is unchecked — creating this product now saves only the catalog entry with{' '}
+                  <strong>0 stock (Out of Stock)</strong> until you add inventory separately.
+                </span>
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => setLoadIntoInventory(true)}
+                className="h-7 text-xs shrink-0 border-amber-400 hover:bg-amber-100 dark:hover:bg-amber-900/50"
+              >
+                Load Initial Stock Now
+              </Button>
+            </div>
+          )}
+
           {loadIntoInventory && (
             <div className="grid gap-3 sm:grid-cols-3 pt-1">
+              <div className="sm:col-span-3 space-y-1">
+                <Label className="text-xs font-semibold flex items-center gap-1.5">
+                  <Store className="h-3.5 w-3.5 text-indigo-600" />
+                  Target Store / Branch *
+                </Label>
+                {branches.length > 0 ? (
+                  <Select
+                    value={initialBatch.branchId || session?.user?.branchId || branches[0]?.id || ''}
+                    onValueChange={(v) => setInitialBatch({ ...initialBatch, branchId: v })}
+                  >
+                    <SelectTrigger className="h-9 text-xs bg-background">
+                      <SelectValue placeholder="Select active store..." />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {branches.map((b) => (
+                        <SelectItem key={b.id} value={b.id}>
+                          {b.name} {b.code ? `(${b.code})` : ''}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <div className="h-9 flex items-center px-3 rounded-md border bg-background text-xs text-foreground">
+                    {session?.user?.branch?.name ||
+                      session?.user?.organization?.name ||
+                      'Active Store (Auto-selected)'}
+                  </div>
+                )}
+              </div>
               <div className="space-y-1">
                 <Label htmlFor="batch-number" className="text-xs font-semibold">
                   Batch Number (B.No) *
