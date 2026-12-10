@@ -1,78 +1,28 @@
 # Bug / Defect Reports
-**Pharmacy Management System**
-*Version: 1.0 | Date: September 2026*
+**Metapharsic PharmaCare**  
+*Updated: December 10, 2026*
 
 ---
 
-## Defect Report Template
+## Resolved Defects Log (December 2026)
 
-Use the following template for all defect reports. Log defects in Jira / GitHub Issues.
-
----
-
-### Defect Report
-
-**Defect ID:** BUG-[XXX]
-**Title:** [Short, descriptive title]
-**Module:** [Authentication / Stock / Dispensing / Procurement / etc.]
-**Reported By:** [Name]
-**Date Reported:** [Date]
-**Severity:** Critical / High / Medium / Low
-**Priority:** P1 / P2 / P3 / P4
-**Status:** Open / In Progress / Fixed / Closed / Won't Fix
-
----
-
-**Environment:**
-- URL / Environment: [Staging / UAT / Prod]
-- Browser: [Chrome 126 / Firefox 127]
-- User Role: [Pharmacist / Admin / etc.]
-
-**Steps to Reproduce:**
-1. [Step 1]
-2. [Step 2]
-3. [Step 3]
-
-**Expected Result:**
-[What should happen]
-
-**Actual Result:**
-[What actually happened]
-
-**Attachments:**
-- Screenshot: [link]
-- Video: [link]
-- Error log: [paste or link]
-
----
-
-## Severity Definitions
-
-| Severity | Description | Examples |
-|---|---|---|
-| Critical | System crash or data corruption | Cannot login, stock wrongly deducted, audit log not recorded |
-| High | Major functionality broken | Cannot dispense drugs, PO cannot be created |
-| Medium | Partial functionality issue | Report format incorrect, wrong filter result |
-| Low | Cosmetic or minor issue | UI alignment, typo, non-critical warning |
-
----
-
-## Active Defects Log
-
-| Bug ID | Title | Module | Severity | Status | Assigned To | Resolution Date |
-|---|---|---|---|---|---|---|
-| BUG-001 | [Title] | [Module] | [Severity] | Open | [Name] | — |
+| Bug ID | Title | Module | Severity | Status | Commit / Fix |
+|---|---|---|---|---|---|
+| BUG-001 | `createProduct` crashes with `Invalid prisma.product.update() ... Argument rack: Expected RackUpdateOneWithoutProductsNestedInput, provided String` when `initialBatch.rack` is set | Products / Inventory | Critical (P0) | Resolved | `e5cc15f` (`resolveProductRackId` in `product-service.ts`) |
+| BUG-002 | `Unit of Measure *` missing dropdown arrow (plain text input instead of standard pharmacy units) | Product Form | High (P1) | Resolved | `e5cc15f` (`<Select>` in `product-form.tsx`) |
+| BUG-003 | `Tabs per Strip` always visible even for Syrups, Bottles, Tubes, Vials & Drops | Product Form | Medium (P1) | Resolved | `e5cc15f` (dynamic `Tabs / Caps per Strip` vs `Net Volume / Weight`) |
+| BUG-004 | Pack Size vs. Tabs per Strip duplication | Product Form | Low (P1) | Resolved | `e5cc15f` (auto-formatted `Packaging Label (Pack Size)`) |
+| BUG-005 | Active store not auto-selected inside expanded `Load Initial Stock into Inventory` section | Product Form / API | High (P1) | Resolved | `e5cc15f` (`branchId` auto-selected + org-scoped fallback) |
+| BUG-006 | Creating product with `Load batch into inventory` unchecked silently leaves 0 stock (Out of Stock) | Product Form | Medium (P1) | Resolved | `e5cc15f` (amber 0-stock warning + 1-click **Load Initial Stock Now**) |
+| BUG-007 | Selecting Schedule H / H1 / X does not auto-check `Prescription required (Rx)` | Product Form / Compliance | High (P1) | Resolved | `e5cc15f` (auto-checks `isPrescriptionRequired` on H/H1/X) |
+| BUG-008 | Empty optional numeric inputs (`maxStockLevel`, `ptr`, `costPrice`, `tabsPerStrip`) produced `NaN` blocking `zodResolver` submit | Product Form | High (P1) | Resolved | `d1cf71e` (`optionalNumberField`) |
+| BUG-009 | `/api/reset-password` returned HTTP `200` when Gmail SMTP had placeholder credentials (`BadCredentials`) | Auth / Recovery | Critical (P0) | Resolved | `2d39d36` (`email-service.ts` + HTTP `503` guard) |
+| BUG-010 | `/api/user/mfa` used hardcoded `JBSWY3DPEHPK3PXP` secret and lacked scannable QR code image | Auth / 2FA | High (P1) | Resolved | `da3ff1b` (`MfaQrSetupCard` + `qrcode`) |
 
 ---
 
 ## Defect Metrics (Summary)
 
 | Period | Total | Critical | High | Medium | Low | Resolved | Open |
-|---|---|---|---|---|---|---|---|
-| Sprint 1 | — | — | — | — | — | — | — |
-| Sprint 2 | — | — | — | — | — | — | — |
-
----
-
-*Owner: [QA Lead]*
-*Updated: Per defect lifecycle*
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Dec 2026 (`BugList.xlsx` + Auth/MFA) | 10 | 2 | 5 | 2 | 1 | 10 | 0 |

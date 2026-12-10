@@ -1,82 +1,32 @@
 # Role-Based Access Control (RBAC) Matrix
-**Pharmacy Management System**
-*Version: 1.0 | Date: September 2026*
+**Metapharsic PharmaCare**  
+*Version: 2.2 | Updated: December 10, 2026*
 
 ---
 
-## Roles
+## Roles (8 Seeded Roles / 63 Permissions)
 
-| Role | Description |
-|---|---|
-| `admin` | System administrator — full access |
-| `pharmacist` | Licensed pharmacist — dispensing, stock, receiving |
-| `nurse` | Ward nurse — request drugs, view dispensing history |
-| `procurement` | Procurement officer — POs, suppliers, GRNs |
-| `auditor` | Read-only access to audit logs and reports |
-
----
-
-## Permission Matrix
-
-### Drug Master
-
-| Action | Admin | Pharmacist | Nurse | Procurement | Auditor |
-|---|---|---|---|---|---|
-| View drugs | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Create drug | ✅ | ❌ | ❌ | ❌ | ❌ |
-| Edit drug | ✅ | ❌ | ❌ | ❌ | ❌ |
-| Delete drug | ✅ | ❌ | ❌ | ❌ | ❌ |
-
-### Stock Management
-
-| Action | Admin | Pharmacist | Nurse | Procurement | Auditor |
-|---|---|---|---|---|---|
-| View stock | ✅ | ✅ | ✅ | ✅ | ✅ |
-| Receive stock (GRN) | ✅ | ✅ | ❌ | ✅ | ❌ |
-| Issue / Dispense | ✅ | ✅ | ❌ | ❌ | ❌ |
-| Stock adjustment | ✅ | ✅ | ❌ | ❌ | ❌ |
-| Approve large adjustment | ✅ | ❌ | ❌ | ❌ | ❌ |
-| View adjustment history | ✅ | ✅ | ❌ | ❌ | ✅ |
-
-### Controlled Substances (Schedule X)
-
-| Action | Admin | Pharmacist | Nurse | Procurement | Auditor |
-|---|---|---|---|---|---|
-| View narcotic stock | ✅ | ✅ | ❌ | ❌ | ✅ |
-| Dispense (1st auth) | ✅ | ✅ | ❌ | ❌ | ❌ |
-| Dispense (2nd auth) | ✅ | ✅ | ❌ | ❌ | ❌ |
-| View narcotic register | ✅ | ✅ | ❌ | ❌ | ✅ |
-
-### Procurement
-
-| Action | Admin | Pharmacist | Nurse | Procurement | Auditor |
-|---|---|---|---|---|---|
-| View suppliers | ✅ | ✅ | ❌ | ✅ | ✅ |
-| Add/edit supplier | ✅ | ❌ | ❌ | ✅ | ❌ |
-| Approve supplier | ✅ | ❌ | ❌ | ❌ | ❌ |
-| Create PO | ✅ | ❌ | ❌ | ✅ | ❌ |
-| Approve PO | ✅ | ❌ | ❌ | ❌ | ❌ |
-| Receive GRN | ✅ | ✅ | ❌ | ✅ | ❌ |
-
-### Users & System Administration
-
-| Action | Admin | Pharmacist | Nurse | Procurement | Auditor |
-|---|---|---|---|---|---|
-| Manage users | ✅ | ❌ | ❌ | ❌ | ❌ |
-| View audit logs | ✅ | ❌ | ❌ | ❌ | ✅ |
-| System settings | ✅ | ❌ | ❌ | ❌ | ❌ |
-| Export reports | ✅ | ✅ | ❌ | ✅ | ✅ |
-| Drug recall management | ✅ | ❌ | ❌ | ❌ | ❌ |
+| Role | Scope | Primary Responsibilities |
+|---|---|---|
+| `super_admin` | Global Platform | Cross-tenant control plane (`/platform`), Gmail SMTP/OAuth, IAM policy, sovereign cloud nodes (`metapharsic@gmail.com`) |
+| `territory_admin` | Sovereign Territory | Regional compliance & dedicated node administration (`IN`, `SA`, `OM`, `BH`, `QA`, `MV`) |
+| `owner` | Organization | Full multi-branch chemist organization control, financials, GST, staff RBAC, 2FA QR |
+| `admin` | Organization / Branch | Store administration, catalog, procurement, users, settings |
+| `manager` | Branch | Purchase approvals, AI bill scan commits, stock adjustments, expiry/vendor returns |
+| `pharmacist` | Branch | Prescription verification, Schedule H/H1/X dispensing, narcotics register, refills |
+| `cashier` | Branch (POS) | Fast billing (`/pos`, `/pos2`), barcode lookup, receipt printing, cash drawer |
+| `accountant` | Organization / Branch | Double-entry ledgers, receipt/payment vouchers, Tally export, GSTR-1/3B |
 
 ---
 
-## Notes
-
-- All API endpoints validate the role from the JWT token before processing.
-- UI elements are hidden/disabled based on role (defense in depth).
-- Privilege escalation attempts are logged and trigger a security alert.
-
----
-
-*Owner: [Admin / Security Team]*
-*Next Review: March 2027*
+## Key Permission Domains (63 Permissions)
+- `products:*` (`read`, `create`, `update`, `delete`, `import`)
+- `inventory:*` (`read`, `adjust`, `audit`, `transfer`)
+- `batches:*` (`read`, `block`, `dispose`, `relocate`, `vendor_return`)
+- `purchases:*` (`read`, `create`, `approve`, `receive`, `return`)
+- `sales:*` (`read`, `create`, `return`, `discount`)
+- `prescriptions:*` (`read`, `create`, `dispense`)
+- `finance:*` (`read`, `voucher`, `period_lock`, `tally_export`)
+- `gst:*` (`read`, `file`, `sync`)
+- `users:*` & `roles:*` (`read`, `create`, `update`, `delete`)
+- `audit:read`, `reports:read`, `settings:update`

@@ -1,238 +1,43 @@
 # API Documentation
-
-**Pharmacy Management System — REST API Specification**
-_Version: 1.0 | Base URL: `https://api.pms.example.com/v1`_
-
----
-
-## Authentication
-
-All endpoints require a Bearer token in the `Authorization` header unless marked `[Public]`.
-
-```
-Authorization: Bearer <JWT_ACCESS_TOKEN>
-```
-
-### POST /auth/login `[Public]`
-
-Login and receive tokens.
-
-**Request:**
-
-```json
-{ "email": "pharmacist@hospital.com", "password": "secure123" }
-```
-
-**Response `200`:**
-
-```json
-{ "accessToken": "...", "refreshToken": "...", "expiresIn": 900 }
-```
-
-### POST /auth/refresh `[Public]`
-
-Refresh access token.
-
-**Request:** `{ "refreshToken": "..." }`
-**Response `200`:** `{ "accessToken": "..." }`
-
-### POST /auth/logout
-
-Invalidate session.
+**Metapharsic PharmaCare — Next.js App Router REST API (189 Route Handlers)**  
+*Version: 2.2 | Production Base URL: `https://pharmacy.metapharsic.cloud/api`*
 
 ---
 
-## Drugs
-
-### GET /drugs
-
-List all drugs with optional filters.
-
-**Query Params:** `?schedule=H&category=Antibiotic&search=amoxicillin&page=1&limit=20`
-
-**Response `200`:**
-
-```json
-{
-  "data": [{ "id": "uuid", "name": "Amoxicillin", "form": "Capsule", "schedule": "H" }],
-  "total": 120,
-  "page": 1,
-  "limit": 20
-}
-```
-
-### POST /drugs `[admin, pharmacist]`
-
-Create a new drug entry.
-
-### GET /drugs/:id
-
-Get drug details including current stock and batches.
-
-### PATCH /drugs/:id `[admin]`
-
-Update drug master details.
-
----
-
-## Stock
-
-### GET /stock
-
-Get current stock levels across all locations.
-
-**Query Params:** `?drugId=uuid&locationId=uuid&belowReorder=true`
-
-### POST /stock/receive `[pharmacist, procurement]`
-
-Record stock receipt (GRN).
-
-**Request:**
-
-```json
-{
-  "supplierId": "uuid",
-  "poId": "uuid",
-  "items": [
-    {
-      "drugId": "uuid",
-      "batchNumber": "B001",
-      "expiryDate": "2027-06-30",
-      "quantity": 100,
-      "unitCost": 12.5
-    }
-  ]
-}
-```
-
-### POST /stock/issue `[pharmacist, nurse]`
-
-Dispense drugs against a prescription.
-
-**Request:**
-
-```json
-{
-  "prescriptionId": "RX-12345",
-  "patientId": "P-9001",
-  "wardId": "uuid",
-  "items": [{ "drugId": "uuid", "batchId": "uuid", "quantity": 10 }]
-}
-```
-
-### POST /stock/adjust `[pharmacist]`
-
-Adjust stock quantity with reason.
-
-**Request:**
-
-```json
-{
-  "drugId": "uuid",
-  "batchId": "uuid",
-  "adjustmentQty": -5,
-  "reason": "BREAKAGE",
-  "notes": "Vials broken during handling"
-}
-```
-
----
-
-## Procurement
-
-### GET /purchase-orders
-
-List purchase orders. Filter: `?status=PENDING&supplierId=uuid`
-
-### POST /purchase-orders `[procurement]`
-
-Create a new PO.
-
-### PATCH /purchase-orders/:id/approve `[admin]`
-
-Approve a pending PO.
-
-### GET /suppliers
-
-List all approved suppliers.
-
-### POST /suppliers `[admin]`
-
-Add a new supplier.
-
----
-
-## Alerts
-
-### GET /alerts
-
-Get active alerts.
-
-**Response `200`:**
-
-```json
-[
-  {
-    "id": "uuid",
-    "type": "EXPIRY_WARNING",
-    "drugId": "uuid",
-    "drugName": "Insulin",
-    "expiryDate": "2026-10-01",
-    "quantity": 50
-  },
-  {
-    "id": "uuid",
-    "type": "REORDER",
-    "drugId": "uuid",
-    "drugName": "Paracetamol",
-    "currentStock": 20,
-    "reorderLevel": 50
-  }
-]
-```
-
----
-
-## Reports
-
-### GET /api/reports/stock
-
-Daily stock position report (JSON; CSV export in UI).
-
-### GET /api/reports/expiry?daysThreshold=30
-
-Drugs expiring within N days.
-
-### GET /api/reports/consumption?startDate=2026-08-01&endDate=2026-08-31
-
-Consumption report for date range.
-
-### GET /api/reports/narcotics?startDate=2026-09-01&endDate=2026-09-12
-
-Narcotic drug register for date range.
-
-### GET /api/reports/sales?startDate=2026-08-01&endDate=2026-08-31
-
-Sales and financial summary with daily breakdown.
-
-### GET /api/reports/supplier?startDate=2026-08-01&endDate=2026-08-31
-
-Supplier performance (fulfillment rate, outstanding balance).
-
----
-
-## Error Codes
-
-| Code | Meaning                                 |
-| ---- | --------------------------------------- |
-| 400  | Bad Request — validation failed         |
-| 401  | Unauthorized — missing/invalid token    |
-| 403  | Forbidden — insufficient role           |
-| 404  | Resource not found                      |
-| 409  | Conflict — duplicate entry              |
-| 422  | Unprocessable — business rule violation |
-| 500  | Internal server error                   |
-
----
-
-_Maintained by: [Backend Team]_
+## 1. Authentication, Recovery & 2FA
+| Endpoint | Methods | Auth | Description |
+|---|---|---|---|
+| `/api/auth/[...nextauth]` | `GET, POST` | Public | NextAuth v4 (`credentials`, `email-otp`, dynamic `google` OAuth) |
+| `/api/auth/email-otp` | `POST` | Public | Sends 6-digit Gmail Login OTP via active Gmail SMTP |
+| `/api/reset-password` | `POST` | Public | Forgot Password OTP request (`email` / `mobile`) & reset (`503` if SMTP unconfigured) |
+| `/api/auth/reset-password` | `POST` | Public | Auth-namespaced Forgot Password OTP request & reset with `AuditLog` |
+| `/api/user/mfa` | `GET, POST` | Authenticated | Get/toggle 2FA status, generate PNG QR code (`qrCodeDataUrl`), regenerate key, verify 6-digit TOTP |
+| `/api/login-threads` | `POST` | Public | Multi-thread credential + TOTP verification pre-flight |
+
+## 2. Platform Control Plane (`/api/platform/*` — SuperAdmin Only)
+| Endpoint | Methods | Description |
+|---|---|---|
+| `/api/platform/email-config` | `GET, PUT, POST` | Read/save Gmail SMTP config (`system_settings` `category: 'smtp'`) & send test email |
+| `/api/platform/google-oauth` | `GET, PUT` | Read/save Google OAuth Client ID & Secret (`category: 'google_oauth'`) |
+| `/api/platform/users` | `GET, POST, PATCH, DELETE` | User governance, `toggle-mfa`, lock/unlock, password reset |
+| `/api/platform/organizations` | `GET, POST` | Multi-tenant chemist shop onboarding & geo-zone assignment |
+| `/api/platform/iam` | `GET, PUT` | Global IAM password, lockout & MFA enforcement policy |
+
+## 3. Products, Inventory & Batches
+| Endpoint | Methods | Description |
+|---|---|---|
+| `/api/products` | `GET, POST` | List/create products with `initialBatch` & `resolveProductRackId` |
+| `/api/products/[id]` | `GET, PUT, DELETE` | Update/deactivate product (`Rack` relation safe) |
+| `/api/products/[id]/rack` | `PATCH` | Update product rack/shelf assignment |
+| `/api/products/import` | `POST` | Bulk CSV product import |
+| `/api/batches` & `/api/batches/[id]/*` | `GET, POST` | Batch lifecycle (`block`, `dispose`, `relocate`, `vendor-return`, `expire`) |
+| `/api/branches` | `GET, POST` | Active store/branch listing & management |
+
+## 4. Purchases, AI Bill Scan, POS & Finance
+| Endpoint | Methods | Description |
+|---|---|---|
+| `/api/purchases/scan` | `POST` | Multipart PDF/image wholesale bill extraction |
+| `/api/purchases/scan/commit` | `POST` | Atomic `prisma.$transaction` stock, batch, AP & GST ITC provisioning |
+| `/api/sales` & `/api/pos/*` | `GET, POST` | FEFO billing, returns, credit notes |
+| `/api/finance/*` & `/api/gst/*` | `GET, POST` | Ledgers, vouchers, payables/receivables, period lock, GSTR-1/3B |
+| `/api/camera/*` | `GET, POST` | Cash-drawer kick events & camera audit mapping |

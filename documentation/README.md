@@ -1,10 +1,10 @@
 # Documentation Index
-**Pharmacy Management System**
-*Last Updated: September 2026*
+**Metapharsic PharmaCare — Enterprise Pharmacy Management System**
+*Last Updated: December 10, 2026*
 
 ---
 
-This folder contains all documentation for the Pharmacy Management System organized by category.
+This folder contains all documentation for Metapharsic PharmaCare organized by category. See [GAP_ANALYSIS.md](GAP_ANALYSIS.md) for the latest codebase-to-documentation reconciliation report.
 
 ---
 
@@ -18,6 +18,7 @@ This folder contains all documentation for the Pharmacy Management System organi
 | [User_Stories_Product_Backlog.md](User_Stories_Product_Backlog.md) | Agile user stories and product backlog |
 | [Scope_Statement.md](Scope_Statement.md) | Project scope — in scope and out of scope |
 | [Stakeholder_Analysis.md](Stakeholder_Analysis.md) | Stakeholder identification and analysis |
+| [GAP_ANALYSIS.md](GAP_ANALYSIS.md) | Live codebase vs. documentation gap analysis (Dec 2026) |
 
 ---
 
