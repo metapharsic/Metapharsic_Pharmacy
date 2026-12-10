@@ -80,7 +80,7 @@ export const SOVEREIGN_CLOUD_TOPOLOGIES: Record<TerritoryCode, SovereignCloudNod
     dataResidencyStatus: 'STRICT_IN_COUNTRY_ENFORCED',
     hsmKeyArn: 'arn:aws:kms:me-central-1:hsm-cluster-sa-77492',
     backupRetentionDays: 3650,
-    assignedSuperAdmin: 'superadmin@metapharsic.com',
+    assignedSuperAdmin: 'metapharsic@gmail.com',
     crossBorderEgressBlocked: true,
     allocatedVcpu: 64,
     allocatedRamGb: 256,

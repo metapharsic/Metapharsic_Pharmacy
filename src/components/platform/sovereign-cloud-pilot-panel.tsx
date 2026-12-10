@@ -102,7 +102,7 @@ export function SovereignCloudPilotPanel() {
     setDedicatedDbEndpoint(node.dedicatedDbEndpoint || `postgresql://${node.territoryCode.toLowerCase()}-db.internal:5432/sovereign_rx`)
     setDedicatedDbPoolSize(node.dedicatedDbPoolSize || 50)
     setHsmKeyArn(node.hsmKeyArn || `arn:aws:kms:me-central-1:hsm-${node.territoryCode.toLowerCase()}-default`)
-    setAssignedSuperAdmin(node.assignedSuperAdmin || 'superadmin@metapharsic.com')
+    setAssignedSuperAdmin(node.assignedSuperAdmin || 'metapharsic@gmail.com')
     setAllocatedVcpu(node.allocatedVcpu || 64)
     setAllocatedRamGb(node.allocatedRamGb || 256)
     setAllocatedStorageTb(node.allocatedStorageTb || 10)
@@ -881,7 +881,7 @@ export function SovereignCloudPilotPanel() {
                   value={assignedSuperAdmin}
                   onChange={(e) => setAssignedSuperAdmin(e.target.value)}
                   className="h-8 text-xs"
-                  placeholder="superadmin@metapharsic.com"
+                  placeholder="metapharsic@gmail.com"
                 />
               </div>
 

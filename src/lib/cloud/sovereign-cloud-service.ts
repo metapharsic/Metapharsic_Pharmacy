@@ -213,7 +213,7 @@ export async function toggleNodeQuarantine(
       entityId: territoryCode,
       newData: {
         territoryCode,
-        adminEmail: adminUser.email || 'superadmin@metapharsic.com',
+        adminEmail: adminUser.email || 'metapharsic@gmail.com',
         quarantineStatus,
       },
     },

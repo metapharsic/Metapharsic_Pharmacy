@@ -431,7 +431,7 @@ export async function seedSovereignTerritories() {
   // 1. Ensure Global SuperAdmin Exists
   const superAdminPassword = await bcrypt.hash('SuperAdmin@123', 12)
   const superAdmin = await prisma.user.upsert({
-    where: { email: 'superadmin@metapharsic.cloud' },
+    where: { email: 'metapharsic@gmail.com' },
     update: {
       name: 'Global Platform SuperAdmin (المدير السيادي العام)',
       isSuperAdmin: true,
@@ -439,7 +439,7 @@ export async function seedSovereignTerritories() {
     },
     create: {
       name: 'Global Platform SuperAdmin (المدير السيادي العام)',
-      email: 'superadmin@metapharsic.cloud',
+      email: 'metapharsic@gmail.com',
       password: superAdminPassword,
       isSuperAdmin: true,
       isActive: true,
@@ -453,7 +453,7 @@ export async function seedSovereignTerritories() {
       create: { userId: superAdmin.id, roleId: ownerRole.id },
     })
   }
-  console.log('👑 Global SuperAdmin: superadmin@metapharsic.cloud / SuperAdmin@123 [PROVISIONED]')
+  console.log('👑 Global SuperAdmin: metapharsic@gmail.com / SuperAdmin@123 [PROVISIONED]')
 
   // 2. Loop through all 6 sovereign territories
   for (const prov of SOVEREIGN_PROVISIONS) {

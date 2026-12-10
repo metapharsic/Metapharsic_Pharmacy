@@ -1,3 +1,4 @@
+import crypto from 'crypto'
 import { PrismaAdapter } from '@auth/prisma-adapter'
 import bcrypt from 'bcryptjs'
 import type { NextAuthOptions } from 'next-auth'
@@ -251,6 +252,93 @@ export function buildAuthOptions(
         // if (user.mfaEnabled) { ... }
 
         // Reset failed login count and update last login
+        await prisma.user.update({
+          where: { id: user.id },
+          data: {
+            failedLoginCount: 0,
+            lockedUntil: null,
+            lastLoginAt: new Date(),
+          },
+        })
+
+        return buildAuthenticatedUserPayload(user)
+      },
+    }),
+    CredentialsProvider({
+      id: 'email-otp',
+      name: 'email-otp',
+      credentials: {
+        email: { label: 'Email', type: 'email' },
+        otp: { label: 'OTP', type: 'text' },
+      },
+      async authorize(credentials) {
+        const cleanEmail = credentials?.email?.trim().toLowerCase()
+        const otp = credentials?.otp?.trim()
+        if (!cleanEmail || !otp) {
+          throw new Error('Email and 6-digit OTP code are required')
+        }
+
+        const user = await prisma.user.findFirst({
+          where: { email: { equals: cleanEmail, mode: 'insensitive' } },
+          include: authUserInclude,
+        })
+        if (!user) {
+          throw new Error('No account found for this email')
+        }
+        if (!user.isActive) {
+          throw new Error('Your account has been deactivated')
+        }
+
+        const org = user.organization || user.branch?.organization || null
+        if (org && org.status === 'SUSPENDED' && !user.isSuperAdmin) {
+          throw new Error('This Chemist Shop subscription has been suspended.')
+        }
+        if (user.lockedUntil && user.lockedUntil > new Date() && !user.isSuperAdmin) {
+          throw new Error('Account is temporarily locked.')
+        }
+
+        const otpRecord = await prisma.systemSetting.findUnique({
+          where: {
+            category_key: {
+              category: 'LOGIN_EMAIL_OTP',
+              key: user.id,
+            },
+          },
+        })
+        if (!otpRecord?.value) {
+          throw new Error('No active login OTP found. Please request a new code.')
+        }
+
+        const parsed = JSON.parse(otpRecord.value) as {
+          hash: string
+          expiresAt: string
+          attempts: number
+        }
+        if (new Date(parsed.expiresAt) < new Date()) {
+          await prisma.systemSetting.delete({ where: { id: otpRecord.id } }).catch(() => {})
+          throw new Error('Login OTP has expired. Please request a new code.')
+        }
+        if ((parsed.attempts || 0) >= 5) {
+          await prisma.systemSetting.delete({ where: { id: otpRecord.id } }).catch(() => {})
+          throw new Error('Too many invalid attempts. Please request a new OTP code.')
+        }
+
+        const submittedHash = crypto.createHash('sha256').update(otp).digest('hex')
+        if (submittedHash !== parsed.hash) {
+          await prisma.systemSetting.update({
+            where: { id: otpRecord.id },
+            data: {
+              value: JSON.stringify({
+                ...parsed,
+                attempts: (parsed.attempts || 0) + 1,
+              }),
+            },
+          })
+          throw new Error('Invalid 6-digit OTP code')
+        }
+
+        // Consume OTP and update login timestamps
+        await prisma.systemSetting.delete({ where: { id: otpRecord.id } }).catch(() => {})
         await prisma.user.update({
           where: { id: user.id },
           data: {

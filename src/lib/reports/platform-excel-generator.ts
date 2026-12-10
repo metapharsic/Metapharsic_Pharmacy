@@ -98,7 +98,7 @@ export function buildChemistFinancialWorkbookConfig(
       subtitle: `EXECUTIVE FINANCIAL INTELLIGENCE AUDIT REPORT &bull; ${scopeDescription}`,
       metadata: {
         'Report Generation Date': currentDate,
-        'Platform Super-Admin': 'superadmin@pharmacare.local',
+        'Platform Super-Admin': 'metapharsic@gmail.com',
         'Chemist Shops Evaluated': filteredChemists.length,
         'Currency System': 'Indian Rupee (INR - ₹)',
         'Compliance Standard': 'Statutory Indian Accounting & DPCO Verification',

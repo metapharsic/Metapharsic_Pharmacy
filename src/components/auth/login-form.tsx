@@ -51,11 +51,16 @@ export function LoginForm() {
   const callbackUrl = searchParams.get('callbackUrl') ?? ROUTES.DASHBOARD
   const { t } = useI18n()
 
-  // Authentication Step: 'CREDENTIALS' (Standard login) vs 'MFA' (2FA Code verification)
-  const [authStep, setAuthStep] = useState<'CREDENTIALS' | 'MFA'>('CREDENTIALS')
+  // Authentication Step: 'CREDENTIALS' | 'MFA' | 'EMAIL_OTP'
+  const [authStep, setAuthStep] = useState<'CREDENTIALS' | 'MFA' | 'EMAIL_OTP'>('CREDENTIALS')
   const [showPassword, setShowPassword] = useState(false)
   const [rememberMe, setRememberMe] = useState(false)
   const [mfaCode, setMfaCode] = useState('')
+  const [gmailOtpEmail, setGmailOtpEmail] = useState('')
+  const [gmailOtpCode, setGmailOtpCode] = useState('')
+  const [gmailOtpSent, setGmailOtpSent] = useState(false)
+  const [isSendingEmailOtp, setIsSendingEmailOtp] = useState(false)
+  const [isVerifyingEmailOtp, setIsVerifyingEmailOtp] = useState(false)
   const [isExecutingThreads, setIsExecutingThreads] = useState(false)
   const [threadResults, setThreadResults] = useState<ThreadItem[] | null>(null)
   const [totalDurationMs, setTotalDurationMs] = useState(0)
@@ -101,6 +106,70 @@ export function LoginForm() {
     } catch {
       toast.error('Failed to initiate Google Sign-In')
       setIsGoogleLoading(false)
+    }
+  }
+
+  const handleOpenEmailOtp = () => {
+    const typedEmail = watch('email')?.trim()
+    if (typedEmail && typedEmail.includes('@')) {
+      setGmailOtpEmail(typedEmail)
+    }
+    setGmailOtpSent(false)
+    setGmailOtpCode('')
+    setAuthStep('EMAIL_OTP')
+  }
+
+  const handleSendEmailOtp = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!gmailOtpEmail.trim()) {
+      toast.error('Enter your registered Gmail address')
+      return
+    }
+    setIsSendingEmailOtp(true)
+    try {
+      const res = await fetch('/api/auth/email-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: gmailOtpEmail.trim() }),
+      })
+      const data = await res.json()
+      if (!res.ok || !data.success) {
+        toast.error(data.error || 'Failed to send Gmail login OTP')
+        return
+      }
+      setGmailOtpSent(true)
+      toast.success(data.message || '6-digit login code sent to your Gmail!')
+    } catch {
+      toast.error('Network error sending Gmail OTP')
+    } finally {
+      setIsSendingEmailOtp(false)
+    }
+  }
+
+  const handleVerifyEmailOtp = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (gmailOtpCode.trim().length !== 6) {
+      toast.error('Enter the 6-digit code from your Gmail inbox')
+      return
+    }
+    setIsVerifyingEmailOtp(true)
+    try {
+      const res = await signIn('email-otp', {
+        email: gmailOtpEmail.trim(),
+        otp: gmailOtpCode.trim(),
+        redirect: false,
+      })
+      if (res?.error) {
+        toast.error(res.error)
+        return
+      }
+      toast.success('Signed in via Gmail OTP!')
+      router.push(callbackUrl)
+      router.refresh()
+    } catch {
+      toast.error('Gmail OTP verification failed')
+    } finally {
+      setIsVerifyingEmailOtp(false)
     }
   }
 
@@ -322,12 +391,16 @@ export function LoginForm() {
             <CardTitle className="text-xl font-bold tracking-tight">
               {authStep === 'CREDENTIALS'
                 ? t('auth.signIn', 'Sign In')
-                : t('auth.mfaTitle', 'Two-Factor Authentication')}
+                : authStep === 'EMAIL_OTP'
+                  ? 'Sign In via Gmail OTP'
+                  : t('auth.mfaTitle', 'Two-Factor Authentication')}
             </CardTitle>
             <CardDescription className="text-xs text-muted-foreground">
               {authStep === 'CREDENTIALS'
                 ? t('auth.welcomeBack', 'Enter your registered credentials to access your dispensary terminal.')
-                : t('auth.mfaSubtitle', 'Enter the 6-digit verification code from your authenticator application.')}
+                : authStep === 'EMAIL_OTP'
+                  ? 'Receive a 6-digit one-time code directly in your registered Gmail inbox.'
+                  : t('auth.mfaSubtitle', 'Enter the 6-digit verification code from your authenticator application.')}
             </CardDescription>
           </div>
         </CardHeader>
@@ -479,6 +552,17 @@ export function LoginForm() {
                 )}
               </Button>
 
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleOpenEmailOtp}
+                disabled={isExecutingThreads || isSubmitting || isGoogleLoading}
+                className="w-full font-medium gap-2"
+              >
+                <Mail className="h-4 w-4 text-teal-600" />
+                <span>Sign in with Gmail OTP Code</span>
+              </Button>
+
               <div className="flex items-center justify-between w-full text-[11px] text-muted-foreground pt-1">
                 <div className="flex items-center gap-1">
                   <CheckCircle2 className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
@@ -493,6 +577,99 @@ export function LoginForm() {
                   <span>Telemetry</span>
                 </button>
               </div>
+            </CardFooter>
+          </form>
+        ) : authStep === 'EMAIL_OTP' ? (
+          /* GMAIL OTP SIGN-IN VIEW */
+          <form onSubmit={gmailOtpSent ? handleVerifyEmailOtp : handleSendEmailOtp}>
+            <CardContent className="space-y-4 pt-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="gmailOtpEmail" className="text-xs font-semibold text-foreground/80">
+                  Registered Gmail Address
+                </Label>
+                <div className="relative">
+                  <Mail className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    id="gmailOtpEmail"
+                    type="email"
+                    placeholder="metapharsic@gmail.com"
+                    value={gmailOtpEmail}
+                    onChange={(e) => setGmailOtpEmail(e.target.value)}
+                    disabled={isSendingEmailOtp || isVerifyingEmailOtp}
+                    className="pl-9 text-sm"
+                    required
+                  />
+                </div>
+              </div>
+
+              {gmailOtpSent && (
+                <div className="space-y-1.5">
+                  <Label htmlFor="gmailOtpCode" className="text-xs font-semibold text-foreground/80">
+                    6-Digit Gmail OTP Code
+                  </Label>
+                  <Input
+                    id="gmailOtpCode"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    placeholder="000000"
+                    value={gmailOtpCode}
+                    onChange={(e) =>
+                      setGmailOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))
+                    }
+                    className="text-center font-mono text-lg tracking-widest"
+                    autoFocus
+                  />
+                </div>
+              )}
+            </CardContent>
+            <CardFooter className="flex flex-col gap-2.5 pt-2">
+              <Button
+                type="submit"
+                className="w-full bg-gradient-to-r from-teal-800 to-teal-700 hover:from-teal-900 hover:to-teal-800 text-white font-medium"
+                disabled={
+                  isSendingEmailOtp ||
+                  isVerifyingEmailOtp ||
+                  (gmailOtpSent && gmailOtpCode.length !== 6)
+                }
+              >
+                {isSendingEmailOtp || isVerifyingEmailOtp ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    {gmailOtpSent ? 'Verifying OTP...' : 'Sending Code to Gmail...'}
+                  </>
+                ) : gmailOtpSent ? (
+                  'Verify & Sign In'
+                ) : (
+                  'Send 6-Digit Code to Gmail'
+                )}
+              </Button>
+              {gmailOtpSent && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleSendEmailOtp}
+                  disabled={isSendingEmailOtp}
+                  className="text-xs text-teal-600"
+                >
+                  Resend Gmail OTP
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setAuthStep('CREDENTIALS')
+                  setGmailOtpSent(false)
+                  setGmailOtpCode('')
+                }}
+                className="w-full text-xs text-muted-foreground"
+              >
+                <ArrowLeft className="mr-1.5 h-3.5 w-3.5" />
+                Back to Standard Sign In
+              </Button>
             </CardFooter>
           </form>
         ) : (

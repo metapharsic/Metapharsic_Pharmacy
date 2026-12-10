@@ -877,7 +877,7 @@ export async function provisionMainDispensary(
   let adminUser = await prisma.user.findFirst({
     where: {
       organizationId: mainOrg.id,
-      OR: [{ isSuperAdmin: true }, { email: 'superadmin@pharmacare.local' }, { email: 'admin@pharmacare.local' }],
+      OR: [{ isSuperAdmin: true }, { email: 'metapharsic@gmail.com' }, { email: 'admin@pharmacare.local' }],
     },
   })
 

@@ -70,7 +70,7 @@ export async function seedUsers(prisma: PrismaClient) {
   // Seed Platform Super-Admin User
   const superAdminPassword = await bcrypt.hash('SuperAdmin@123', 12)
   const superAdmin = await prisma.user.upsert({
-    where: { email: 'superadmin@pharmacare.local' },
+    where: { email: 'metapharsic@gmail.com' },
     update: {
       organizationId: 'default-org',
       branchId: branch?.id || 'default-branch',
@@ -79,7 +79,7 @@ export async function seedUsers(prisma: PrismaClient) {
     },
     create: {
       name: 'Platform Super Admin',
-      email: 'superadmin@pharmacare.local',
+      email: 'metapharsic@gmail.com',
       password: superAdminPassword,
       isSuperAdmin: true,
       organizationId: 'default-org',
