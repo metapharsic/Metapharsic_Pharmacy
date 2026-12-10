@@ -108,6 +108,13 @@ function toNumber(v: string | number | null | undefined): number {
   return typeof v === 'number' ? v : Number(v)
 }
 
+const optionalNumberField = {
+  setValueAs: (v: unknown) =>
+    v === '' || v === null || v === undefined || Number.isNaN(Number(v))
+      ? undefined
+      : Number(v),
+}
+
 export function ProductForm({ initialData, onSuccess, onCancel, successHref }: ProductFormProps) {
   const router = useRouter()
   const { territory, territoryDef, isAr, locale } = useI18n()
@@ -685,7 +692,7 @@ export function ProductForm({ initialData, onSuccess, onCancel, successHref }: P
                 min={0}
                 placeholder="e.g. 10 or 15"
                 {...register('tabsPerStrip', {
-                  valueAsNumber: true,
+                  ...optionalNumberField,
                   onChange: (e) => {
                     const count = parseInt(e.target.value, 10)
                     const currentPack = (watch('packSize') || '').trim()
@@ -1022,7 +1029,7 @@ export function ProductForm({ initialData, onSuccess, onCancel, successHref }: P
               type="number"
               step={priceStep}
               min={0}
-              {...register('ptr', { valueAsNumber: true })}
+              {...register('ptr', optionalNumberField)}
               {...numeric}
             />
           </div>
@@ -1035,7 +1042,7 @@ export function ProductForm({ initialData, onSuccess, onCancel, successHref }: P
               type="number"
               step={priceStep}
               min={0}
-              {...register('costPrice', { valueAsNumber: true })}
+              {...register('costPrice', optionalNumberField)}
               {...numeric}
             />
           </div>
@@ -1064,7 +1071,7 @@ export function ProductForm({ initialData, onSuccess, onCancel, successHref }: P
               id="product-max"
               type="number"
               min={0}
-              {...register('maxStockLevel', { valueAsNumber: true })}
+              {...register('maxStockLevel', optionalNumberField)}
               {...numeric}
             />
           </div>
