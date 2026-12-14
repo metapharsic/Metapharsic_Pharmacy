@@ -508,11 +508,14 @@ export function AiStripScannerModal({
                 `SKU-${Date.now().toString().slice(-6)}`
               const pendingEntity: WorkerExtractedEntity = {
                 name: rawName,
+                brandName: rawName,
                 genericName: data.entity.genericComposition || data.entity.genericName || rawName,
                 sku: cleanSku,
                 barcode: data.entity.barcode || '',
+                additionalBarcodes: [],
                 manufacturer: data.entity.manufacturer || '',
                 composition: data.entity.genericComposition || '',
+                strength: data.entity.strength || null,
                 drugSchedule: data.entity.drugSchedule || 'NONE',
                 isPrescriptionRequired: ['H', 'H1', 'X'].includes(data.entity.drugSchedule || 'NONE'),
                 unitOfMeasure: data.entity.unitOfMeasure || 'Strip',
@@ -523,11 +526,13 @@ export function AiStripScannerModal({
                 cgstRate: (data.entity.gstRate || 12) / 2,
                 sgstRate: (data.entity.gstRate || 12) / 2,
                 igstRate: data.entity.gstRate || 12,
+                isGstExempt: false,
                 mrp: Number(data.entity.mrp) || 100,
                 ptr: Math.round((Number(data.entity.mrp) || 100) * 0.72 * 100) / 100,
                 costPrice: Math.round((Number(data.entity.mrp) || 100) * 0.65 * 100) / 100,
                 minStockLevel: 10,
                 reorderLevel: 20,
+                rawOcrText: data.rawText || rawName,
                 initialBatch: {
                   batchNumber: data.entity.batchNumber || `BT-${Date.now().toString().slice(-6)}`,
                   expiryDate: data.entity.expiryDate || '2028-12-31',
