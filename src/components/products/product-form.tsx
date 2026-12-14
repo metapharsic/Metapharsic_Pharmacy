@@ -366,6 +366,21 @@ export function ProductForm({ initialData, onSuccess, onCancel, successHref }: P
     }
   }
 
+  // Auto-fill from AI Strip/Image Scanner redirect (/products/new?fromScan=1)
+  useEffect(() => {
+    if (isEditing || typeof window === 'undefined') return
+    const raw = window.sessionStorage.getItem('pending_scanned_product')
+    if (!raw) return
+    try {
+      const entity = JSON.parse(raw) as WorkerExtractedEntity
+      window.sessionStorage.removeItem('pending_scanned_product')
+      handleScanApplied(entity)
+      toast.success(`Auto-filled ${entity.name} (${entity.sku}) from scanner`)
+    } catch {
+      window.sessionStorage.removeItem('pending_scanned_product')
+    }
+  }, [isEditing]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // Load options & active store branches
   useEffect(() => {
     Promise.all([

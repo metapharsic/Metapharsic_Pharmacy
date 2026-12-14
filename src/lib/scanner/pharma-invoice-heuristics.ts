@@ -311,6 +311,19 @@ export function parseInvoiceLineItems(lines: string[]): ExtractedLineItem[] {
     // Skip separator lines
     if (/^[=\-\_\+]+$/.test(rawLine)) continue
 
+    // Merge short wrapped continuation lines (e.g. "10)" from "Face Mask (pack of\n10)") into the previous line item description
+    if (
+      items.length > 0 &&
+      rawLine.length <= 20 &&
+      !/\b(0?[1-9]|1[0-2])[\/\-\.](20\d{2}|\d{2})\b/.test(rawLine) &&
+      /^[\d\w\s\)\(\/\-\.]+$/.test(rawLine) &&
+      !/^\d+\s+/.test(rawLine)
+    ) {
+      const prev = items[items.length - 1]
+      prev.rawDescription = `${prev.rawDescription} ${rawLine}`.trim()
+      continue
+    }
+
     // A candidate line usually contains numbers (qty, rate, mrp) and an expiry or batch token
     // Regex matching tabular line:
     // S# (optional) | Product Name | Pack | HSN | Batch | Expiry | Qty | Free | Rate | MRP | Disc% | GST% | Amount
@@ -364,8 +377,8 @@ function tryParseItemFromLine(
   const packMatch = rawLine.match(PACK_SIZE_REGEX)
   const packSize = packMatch ? packMatch[0].toUpperCase() : undefined
 
-  // HSN code extraction (typically 4 digits starting with 30, e.g. 3004)
-  const hsnMatch = rawLine.match(/\b(300[1-6]|3004\d{0,4})\b/)
+  // HSN code extraction (4-8 digits, e.g. 3004, 6307, 9018, 3304, 3401)
+  const hsnMatch = rawLine.match(/\b(300[1-6]\d{0,4}|6307\d{0,4}|9018\d{0,4}|3304\d{0,4}|3401\d{0,4}|[1-9]\d{3}(?:\d{2,4})?)\b/)
   const hsnCode = hsnMatch ? hsnMatch[0] : '3004'
 
   // Look for Batch number: alphanumeric token of 3-12 characters, often preceding or succeeding expiry

@@ -59,6 +59,28 @@ export async function PUT(req: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ success: false, error: { code: 'NOT_FOUND', message: 'User not found' } }, { status: 404 })
     }
 
+    // Handle email change uniqueness check
+    let nextEmail: string | undefined
+    if (data.email) {
+      const cleanEmail = data.email.trim().toLowerCase()
+      if (cleanEmail !== user.email.toLowerCase()) {
+        const conflict = await prisma.user.findFirst({
+          where: {
+            email: { equals: cleanEmail, mode: 'insensitive' },
+            id: { not: params.id },
+          },
+          select: { id: true },
+        })
+        if (conflict) {
+          return NextResponse.json(
+            { success: false, error: { code: 'CONFLICT', message: 'Email address is already in use by another account' } },
+            { status: 409 }
+          )
+        }
+        nextEmail = cleanEmail
+      }
+    }
+
     // Handle password change
     let password: string | undefined
     let rawNewPassword: string | undefined
@@ -107,6 +129,7 @@ export async function PUT(req: NextRequest, { params }: RouteParams) {
         where: { id: params.id },
         data: {
           ...(data.name && { name: data.name }),
+          ...(nextEmail && { email: nextEmail }),
           ...(data.phone !== undefined && { phone: data.phone }),
           ...(data.isActive !== undefined && { isActive: data.isActive }),
           ...(data.branchId !== undefined && { branchId: data.branchId || null }),

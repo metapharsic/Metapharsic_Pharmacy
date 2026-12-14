@@ -32,6 +32,7 @@ import {
   X,
   Zap,
 } from 'lucide-react'
+import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
 
 import { Badge } from '@/components/ui/badge'
@@ -64,6 +65,7 @@ import {
   getScannerWorkerClient,
   type MultiThreadScanResult,
 } from '@/lib/scanner/worker-scanner-client'
+import { executeWorkerPharmaScan } from '@/lib/scanner/workers/pharma-scanner.worker'
 import type { WorkerExtractedEntity } from '@/lib/scanner/workers/pharma-scanner.worker'
 import { cn } from '@/lib/utils/cn'
 
@@ -161,6 +163,7 @@ export function AiStripScannerModal({
   onApplyToForm,
 }: AiStripScannerModalProps) {
   const toast = useToast()
+  const router = useRouter()
   const videoRef = useRef<HTMLVideoElement | null>(null)
 
   const [activeTab, setActiveTab] = useState<'camera' | 'upload' | 'manual' | 'presets'>('camera')
@@ -493,6 +496,52 @@ export function AiStripScannerModal({
               `Recognized ${data.entity.brandName || data.entity.name} via ${data.engine === 'GEMINI_AI_VISION' ? 'Gemini AI Vision' : 'Optical OCR'}`
             )
             applyExtractedData(data.entity, data.matchedProduct, data)
+            if (!onApplyToForm && !data.matchedProduct && typeof window !== 'undefined') {
+              const rawName = data.entity.brandName || data.entity.name || 'Scanned Product'
+              const cleanSku =
+                data.entity.sku ||
+                rawName
+                  .toUpperCase()
+                  .replace(/[^A-Z0-9]+/g, '-')
+                  .replace(/^-|-$/g, '')
+                  .slice(0, 18) ||
+                `SKU-${Date.now().toString().slice(-6)}`
+              const pendingEntity: WorkerExtractedEntity = {
+                name: rawName,
+                genericName: data.entity.genericComposition || data.entity.genericName || rawName,
+                sku: cleanSku,
+                barcode: data.entity.barcode || '',
+                manufacturer: data.entity.manufacturer || '',
+                composition: data.entity.genericComposition || '',
+                drugSchedule: data.entity.drugSchedule || 'NONE',
+                isPrescriptionRequired: ['H', 'H1', 'X'].includes(data.entity.drugSchedule || 'NONE'),
+                unitOfMeasure: data.entity.unitOfMeasure || 'Strip',
+                tabsPerStrip: data.entity.tabsPerStrip || 10,
+                packSize: data.entity.packSize || `${data.entity.tabsPerStrip || 10} Units`,
+                hsnCode: data.entity.hsnCode || '3004',
+                gstRate: data.entity.gstRate || 12,
+                cgstRate: (data.entity.gstRate || 12) / 2,
+                sgstRate: (data.entity.gstRate || 12) / 2,
+                igstRate: data.entity.gstRate || 12,
+                mrp: Number(data.entity.mrp) || 100,
+                ptr: Math.round((Number(data.entity.mrp) || 100) * 0.72 * 100) / 100,
+                costPrice: Math.round((Number(data.entity.mrp) || 100) * 0.65 * 100) / 100,
+                minStockLevel: 10,
+                reorderLevel: 20,
+                initialBatch: {
+                  batchNumber: data.entity.batchNumber || `BT-${Date.now().toString().slice(-6)}`,
+                  expiryDate: data.entity.expiryDate || '2028-12-31',
+                  manufacturingDate: data.entity.manufacturingDate || null,
+                  quantity: 10,
+                  purchasePrice: Math.round((Number(data.entity.mrp) || 100) * 0.65 * 100) / 100,
+                  mrp: Number(data.entity.mrp) || 100,
+                  rack: 'A1-SHELF-01',
+                },
+              }
+              window.sessionStorage.setItem('pending_scanned_product', JSON.stringify(pendingEntity))
+              onOpenChange(false)
+              router.push('/products/new?fromScan=1')
+            }
           } else {
             playBarcodeErrorSound()
             toast.error(json.error?.message || 'Could not read packaging text clearly from image.')
@@ -521,9 +570,20 @@ export function AiStripScannerModal({
     try {
       playBarcodeBeep()
 
-      // 1. Run Multi-Thread Web Worker for instantaneous entity extraction & SKU synthesis
-      const workerClient = getScannerWorkerClient()
-      const workerRes = await workerClient.processStripMultiThreaded(text, surface)
+      // 1. Run Multi-Thread Web Worker (with instant synchronous fallback)
+      let workerRes: MultiThreadScanResult
+      try {
+        const workerClient = getScannerWorkerClient()
+        workerRes = await workerClient.processStripMultiThreaded(text, surface)
+      } catch {
+        const fb = executeWorkerPharmaScan(text, surface)
+        workerRes = {
+          ...fb,
+          threadExecutionTimeMs: 1,
+          isMultiThreaded: false,
+          workerThread: 'MainThreadFallback',
+        }
+      }
       setWorkerResult(workerRes)
 
       const entity = workerRes.entity
@@ -689,8 +749,11 @@ export function AiStripScannerModal({
       onApplyToForm(entityToApply)
       toast.success('All SKU components and initial batch filled into form!')
       onOpenChange(false)
-    } else {
-      toast.success('Scanned details ready')
+    } else if (typeof window !== 'undefined') {
+      window.sessionStorage.setItem('pending_scanned_product', JSON.stringify(entityToApply))
+      toast.success('Redirecting to Add Product with scanned Name & SKU...')
+      onOpenChange(false)
+      router.push('/products/new?fromScan=1')
     }
   }
 
@@ -1307,16 +1370,15 @@ export function AiStripScannerModal({
               </span>
 
               <div className="flex items-center gap-2 w-full sm:w-auto">
-                {onApplyToForm && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={handleApplyToForm}
-                    className="w-full sm:w-auto text-xs font-semibold gap-1.5"
-                  >
-                    <Copy className="h-3.5 w-3.5" /> Fill SKU & Form Fields
-                  </Button>
-                )}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={handleApplyToForm}
+                  className="w-full sm:w-auto text-xs font-semibold gap-1.5"
+                >
+                  <Copy className="h-3.5 w-3.5" />
+                  {onApplyToForm ? 'Fill SKU & Form Fields' : 'Add Product (Auto-Fill)'}
+                </Button>
 
                 <Button
                   size="sm"

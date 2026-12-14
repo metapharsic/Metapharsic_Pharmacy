@@ -5,12 +5,20 @@
 // Create / Edit user with role selection and branch assignment
 // ─────────────────────────────────────────────────────────────
 import { zodResolver } from '@hookform/resolvers/zod'
-import { Loader2 } from 'lucide-react'
+import { CheckCircle2, Loader2 } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
 
 import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useToast } from '@/lib/hooks/use-toast'
@@ -69,6 +77,7 @@ export function UserForm({ initialData, onSuccess, onCancel }: UserFormProps) {
   const [roles, setRoles] = useState<RoleOption[]>([])
   const [branches, setBranches] = useState<BranchOption[]>([])
   const [loadingMeta, setLoadingMeta] = useState(true)
+  const [passwordConfirmedModalOpen, setPasswordConfirmedModalOpen] = useState(false)
 
   const {
     register,
@@ -104,7 +113,12 @@ export function UserForm({ initialData, onSuccess, onCancel }: UserFormProps) {
           setRoles(rolesRes.data as RoleOption[])
         }
         if (branchesRes.success && Array.isArray(branchesRes.data)) {
-          setBranches(branchesRes.data as BranchOption[])
+          const loadedBranches = branchesRes.data as BranchOption[]
+          setBranches(loadedBranches)
+          if (!initialData?.branchId && loadedBranches.length > 0) {
+            const preferred = loadedBranches.find((b) => b.isHeadOffice) || loadedBranches[0]
+            setValue('branchId', preferred.id)
+          }
         }
       })
       .catch(() => toast.error('Failed to load user configuration metadata'))
@@ -135,8 +149,20 @@ export function UserForm({ initialData, onSuccess, onCancel }: UserFormProps) {
     })
 
     if (res.ok) {
-      toast.success(isEditing ? 'User updated successfully' : 'User created successfully')
-      onSuccess?.()
+      const passwordChanged = Boolean(body.password)
+      toast.success(
+        passwordChanged
+          ? 'Password changed & user account updated successfully'
+          : isEditing
+            ? 'User updated successfully'
+            : 'User created successfully'
+      )
+      if (passwordChanged) {
+        setValue('password', '')
+        setPasswordConfirmedModalOpen(true)
+      } else {
+        onSuccess?.()
+      }
     } else {
       const json = (await res.json()) as { error?: { message?: string } }
       toast.error(json.error?.message ?? 'Something went wrong')
@@ -155,7 +181,7 @@ export function UserForm({ initialData, onSuccess, onCancel }: UserFormProps) {
       {/* Email */}
       <div className="space-y-1">
         <Label htmlFor="email">Email *</Label>
-        <Input id="email" type="email" {...register('email')} placeholder="john@example.com" disabled={isEditing} />
+        <Input id="email" type="email" {...register('email')} placeholder="john@example.com" />
         {errors.email && <p className="text-xs text-destructive">{errors.email.message}</p>}
       </div>
 
@@ -288,6 +314,38 @@ export function UserForm({ initialData, onSuccess, onCancel }: UserFormProps) {
           {isEditing ? 'Save Changes' : 'Create User'}
         </Button>
       </div>
+
+      {/* Password Change Confirmation Popup */}
+      <Dialog
+        open={passwordConfirmedModalOpen}
+        onOpenChange={(open) => {
+          setPasswordConfirmedModalOpen(open)
+          if (!open) onSuccess?.()
+        }}
+      >
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-emerald-700 dark:text-emerald-400">
+              <CheckCircle2 className="h-5 w-5" />
+              Password Updated
+            </DialogTitle>
+            <DialogDescription>
+              The account password has been changed successfully and any previous login lockout has been cleared.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              type="button"
+              onClick={() => {
+                setPasswordConfirmedModalOpen(false)
+                onSuccess?.()
+              }}
+            >
+              Done
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </form>
   )
 }

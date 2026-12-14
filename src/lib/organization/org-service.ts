@@ -229,6 +229,7 @@ export interface OnboardChemistShopInput {
   gstin?: string
   dlNumber?: string
   phone?: string
+  adminPhone?: string
   email?: string
   address?: string
   city?: string
@@ -337,6 +338,8 @@ export async function onboardChemistShop(input: OnboardChemistShopInput) {
     prisma.role.findUnique({ where: { name: 'cashier' } }),
   ])
 
+  const resolvedPhone = (input.adminPhone || input.phone)?.trim() || null
+
   const adminUser = await prisma.user.create({
     data: {
       name: (input.adminName || ((input as unknown as Record<string, unknown>).adminFullName as string) || 'Chemist Admin').trim(),
@@ -344,7 +347,7 @@ export async function onboardChemistShop(input: OnboardChemistShopInput) {
       password: hashedPassword,
       organizationId: org.id,
       branchId: branch.id,
-      phone: input.phone?.trim() || null,
+      phone: resolvedPhone,
       isActive: true,
       userRoles: ownerRole
         ? {

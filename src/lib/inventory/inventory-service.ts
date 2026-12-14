@@ -435,7 +435,7 @@ export async function getInventorySummary(
       select: {
         availableQuantity: true,
         product: {
-          select: { reorderLevel: true },
+          select: { isActive: true, minStockLevel: true, reorderLevel: true },
         },
       },
     }),
@@ -493,7 +493,10 @@ export async function getInventorySummary(
   ])
 
   const lowStockCount = inventoriesForLowStock.filter(
-    (i) => i.availableQuantity <= i.product.reorderLevel
+    (i) =>
+      i.product.isActive &&
+      i.availableQuantity > 0 &&
+      i.availableQuantity <= (i.product.minStockLevel ?? 10)
   ).length
 
   let valuationAtCost = 0

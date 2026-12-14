@@ -303,6 +303,12 @@ const COLOR_MAP = {
 export function CustomizableAdminDashboard(props: DashboardStatsProps) {
   const { territory, territoryDef } = useI18n()
   const taxLabel = territory === 'IN' || territory === 'MV' ? 'GST' : territory === 'QA' ? 'Tax' : 'VAT'
+  const validWidgetIds = new Set(AVAILABLE_WIDGETS.map((w) => w.id))
+  const sanitizeWidgets = (ids: string[]) => {
+    const unique = Array.from(new Set(ids)).filter((id) => validWidgetIds.has(id))
+    return unique.length > 0 ? unique : AVAILABLE_WIDGETS.map((w) => w.id)
+  }
+
   const [enabledWidgets, setEnabledWidgets] = useState<string[]>([
     'revenue_kpi',
     'refill_reminders',
@@ -333,7 +339,7 @@ export function CustomizableAdminDashboard(props: DashboardStatsProps) {
         const res = await fetch('/api/user/dashboard-preferences')
         const json = await res.json()
         if (json.success && Array.isArray(json.widgets) && json.widgets.length > 0) {
-          setEnabledWidgets(json.widgets)
+          setEnabledWidgets(sanitizeWidgets(json.widgets))
           if (json.layout) setLayoutMode(json.layout)
         }
       } catch (err) {
@@ -367,7 +373,7 @@ export function CustomizableAdminDashboard(props: DashboardStatsProps) {
       })
       const json = await res.json()
       if (res.ok && json.success) {
-        setEnabledWidgets(newWidgets)
+        setEnabledWidgets(sanitizeWidgets(newWidgets))
         setLayoutMode(newLayout)
         toast.success('🎨 Dashboard Layout Saved', {
           description: `Customized with ${newWidgets.length} active feature widgets`,

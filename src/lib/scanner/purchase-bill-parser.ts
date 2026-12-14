@@ -996,8 +996,11 @@ export async function parsePurchaseBill(
       overallConfidence: multiThreadResult.overallConfidence,
     }
   } else {
-    // Preserve high-fidelity AI vision items when Gemini Vision succeeds; only use worker items for offline OCR fallback
-    if (extractionMethod !== 'GEMINI_VISION' && fallbackItems.length > 0) {
+    // Preserve high-fidelity AI vision items when Gemini Vision succeeds; only use worker items if they extracted more items
+    if (
+      extractionMethod !== 'GEMINI_VISION' &&
+      fallbackItems.length > (extractedData.items?.length ?? 0)
+    ) {
       extractedData.items = fallbackItems
     }
     parsedPayload = extractedData

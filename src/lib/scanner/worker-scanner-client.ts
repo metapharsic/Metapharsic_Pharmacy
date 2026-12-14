@@ -327,7 +327,8 @@ class ScannerWorkerManager {
       }
 
       this.worker.onerror = (err) => {
-        console.warn('[ScannerWorker] Background thread error, will fallback:', err)
+        console.warn('[ScannerWorker] Background thread error, switching to main-thread fallback:', err)
+        this.worker = null
       }
 
       this.isInitialized = true

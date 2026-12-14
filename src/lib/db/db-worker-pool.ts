@@ -316,25 +316,9 @@ export class DbWorkerPool {
 
       switch (task.domain) {
         case 'INVENTORY': {
-          const [totalProducts, lowStockCount, outOfStockCount, activeBatches] = await Promise.all([
-            prisma.product.count({
-              where: {
-                ...(orgId ? { organizationId: orgId } : {}),
-                isActive: true,
-              },
-            }),
-            prisma.inventory.count({
-              where: {
-                ...branchScope,
-                availableQuantity: { lte: 10, gt: 0 },
-              },
-            }),
-            prisma.inventory.count({
-              where: {
-                ...branchScope,
-                availableQuantity: 0,
-              },
-            }),
+          const { getCatalogSummaryMetrics } = await import('@/lib/products/product-analytics-service')
+          const [catalogStats, activeBatches] = await Promise.all([
+            getCatalogSummaryMetrics(branchId, orgId),
             prisma.batch.count({
               where: {
                 status: 'ACTIVE',
@@ -343,7 +327,12 @@ export class DbWorkerPool {
               },
             }),
           ])
-          data = { totalProducts, lowStockCount, outOfStockCount, activeBatches }
+          data = {
+            totalProducts: catalogStats.totalProducts,
+            lowStockCount: catalogStats.lowStockCount,
+            outOfStockCount: catalogStats.outOfStockCount,
+            activeBatches,
+          }
           break
         }
 

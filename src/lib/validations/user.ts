@@ -20,6 +20,7 @@ export const createUserSchema = z.object({
 
 export const updateUserSchema = z.object({
   name: z.string().min(2).max(100).optional(),
+  email: z.string().email('Please enter a valid email address').optional(),
   phone: z.string().optional(),
   roleIds: z.array(z.string()).optional(),
   branchId: z.string().optional(),

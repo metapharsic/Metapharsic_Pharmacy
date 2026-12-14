@@ -696,49 +696,79 @@ export async function getProducts(params: ProductListParams = {}): Promise<Produ
       where.batches = { some: { status: 'ACTIVE', quantity: { gt: 0 } } }
     } else if (stockStatus === 'out_of_stock') {
       where.batches = { none: { status: 'ACTIVE', quantity: { gt: 0 } } }
+    } else if (stockStatus === 'low_stock') {
+      if (isActive === undefined) {
+        where.isActive = true
+      }
+      where.batches = { some: { status: 'ACTIVE', quantity: { gt: 0 } } }
     } else if (stockStatus === 'near_expiry') {
       where.batches = { some: { status: 'ACTIVE', expiryDate: { lte: ninetyDaysFromNow }, quantity: { gt: 0 } } }
     }
   }
 
-  const [products, total] = await Promise.all([
-    prisma.product.findMany({
-      where,
-      skip,
-      take: limit,
-      orderBy: { [sortBy]: sortOrder },
-      include: {
-        categories: { include: { category: true } },
-        barcodes: true,
-        hsnCodeRef: true,
-        rack: true,
-        batches: {
-          where: { status: 'ACTIVE' },
-          select: {
-            id: true,
-            batchNumber: true,
-            quantity: true,
-            reservedQuantity: true,
-            soldQuantity: true,
-            expiryDate: true,
-            mrp: true,
-            purchasePrice: true,
-            status: true,
-            productId: true,
-            createdAt: true,
-            updatedAt: true,
-            manufacturingDate: true,
-            blockedReason: true,
-            supplierRef: true,
-            purchaseId: true,
-            branchId: true,
-          },
-          orderBy: { expiryDate: 'asc' },
-        },
+  const batchInclude = {
+    categories: { include: { category: true } },
+    barcodes: true,
+    hsnCodeRef: true,
+    rack: true,
+    batches: {
+      where: { status: 'ACTIVE' as const },
+      select: {
+        id: true,
+        batchNumber: true,
+        quantity: true,
+        reservedQuantity: true,
+        soldQuantity: true,
+        expiryDate: true,
+        mrp: true,
+        purchasePrice: true,
+        status: true,
+        productId: true,
+        createdAt: true,
+        updatedAt: true,
+        manufacturingDate: true,
+        blockedReason: true,
+        supplierRef: true,
+        purchaseId: true,
+        branchId: true,
       },
-    }),
-    prisma.product.count({ where }),
-  ])
+      orderBy: { expiryDate: 'asc' as const },
+    },
+  }
+
+  let products: any[]
+  let total: number
+
+  if (stockStatus === 'low_stock') {
+    const allCandidates = await prisma.product.findMany({
+      where,
+      orderBy: { [sortBy]: sortOrder },
+      include: batchInclude,
+    })
+    const lowStockOnly = allCandidates.filter((p: any) => {
+      const available = (p.batches || []).reduce(
+        (sum: number, b: any) =>
+          sum + Math.max(0, (b.quantity || 0) - (b.reservedQuantity || 0) - (b.soldQuantity || 0)),
+        0
+      )
+      return available > 0 && available <= (p.minStockLevel ?? 10)
+    })
+    total = lowStockOnly.length
+    products = lowStockOnly.slice(skip, skip + limit)
+  } else {
+    const [rows, count] = await Promise.all([
+      prisma.product.findMany({
+        where,
+        skip,
+        take: limit,
+        orderBy: { [sortBy]: sortOrder },
+        include: batchInclude,
+      }),
+      prisma.product.count({ where }),
+    ])
+    products = rows
+    total = count
+  }
 
   const mappedProducts = products.map((p: any) => ({
     ...p,
