@@ -61,6 +61,7 @@ import {
   type SupplierForTally,
 } from './tally-xml-builder'
 import { getPharmaUnitsForTally } from '@/lib/inventory/unit-conversion'
+import { resolveTenantTerritory } from '@/lib/territory/tenant-territory'
 
 // ─── Tally Config Management ──────────────────────────────────
 
@@ -176,20 +177,13 @@ export async function generateTallyExport(
       : {}
   const orgFilter = scopedOrgId ? { organizationId: scopedOrgId } : {}
 
-  let territoryCode = query.territory || 'SA'
+  let territoryCode = query.territory || 'IN'
   if (!query.territory && actor.organizationId) {
-    const org = await prisma.organization.findUnique({
-      where: { id: actor.organizationId },
-      select: { currency: true, country: true },
+    // Country of the branch's legal entity (not the old org.country default "India")
+    territoryCode = await resolveTenantTerritory({
+      organizationId: actor.organizationId,
+      branchId: query.branchId ?? actor.branchId ?? null,
     })
-    if (org) {
-      if (org.currency === 'OMR' || org.country?.toLowerCase().includes('oman')) territoryCode = 'OM'
-      else if (org.currency === 'SAR' || org.country?.toLowerCase().includes('saudi')) territoryCode = 'SA'
-      else if (org.currency === 'BHD' || org.country?.toLowerCase().includes('bahrain')) territoryCode = 'BH'
-      else if (org.currency === 'QAR' || org.country?.toLowerCase().includes('qatar')) territoryCode = 'QA'
-      else if (org.currency === 'MVR' || org.country?.toLowerCase().includes('maldives')) territoryCode = 'MV'
-      else if (org.currency === 'INR' || org.country?.toLowerCase().includes('india')) territoryCode = 'IN'
-    }
   }
 
   const dateFilter: { gte?: Date; lte?: Date } = {}

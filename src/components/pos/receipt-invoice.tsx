@@ -79,6 +79,8 @@ export interface ReceiptPayment {
 export interface ReceiptData {
   id?: string
   invoiceNumber: string
+  /** Currency the sale was posted in (Phase 2); decides the receipt's country. */
+  currency?: string | null
   saleDate: string | Date
   subtotal: number | string | { toString(): string }
   discountAmount?: number | string | { toString(): string }
@@ -251,7 +253,10 @@ export function ReceiptInvoice({
   const saleOrgCountry = sale.branch?.organization?.country?.toLowerCase() || ''
   const saleOrgCurrency = sale.branch?.organization?.currency?.toUpperCase() || ''
   let saleTerritory: TerritoryCode | null = null
-  if (saleOrgCurrency === 'OMR' || saleOrgCountry.includes('oman')) saleTerritory = 'OM'
+  const saleCurrency = sale.currency?.toUpperCase() || ''
+  const SALE_CURRENCY_TERRITORY: Record<string, TerritoryCode> = { INR: 'IN', OMR: 'OM', BHD: 'BH', SAR: 'SA', QAR: 'QA', MVR: 'MV' }
+  if (SALE_CURRENCY_TERRITORY[saleCurrency]) saleTerritory = SALE_CURRENCY_TERRITORY[saleCurrency]
+  else if (saleOrgCurrency === 'OMR' || saleOrgCountry.includes('oman')) saleTerritory = 'OM'
   else if (saleOrgCurrency === 'SAR' || saleOrgCountry.includes('saudi')) saleTerritory = 'SA'
   else if (saleOrgCurrency === 'BHD' || saleOrgCountry.includes('bahrain')) saleTerritory = 'BH'
   else if (saleOrgCurrency === 'QAR' || saleOrgCountry.includes('qatar')) saleTerritory = 'QA'

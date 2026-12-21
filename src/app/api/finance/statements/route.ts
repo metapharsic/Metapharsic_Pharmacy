@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import prisma from '@/lib/db/prisma'
 import { requireAuth } from '@/lib/auth/auth-helpers'
+import { resolveTenantTerritory } from '@/lib/territory/tenant-territory'
 import { getTerritory, TerritoryCode } from '@/lib/territory/territory-config'
 
 function checkAdminRole(user: { roles?: string[]; isSuperAdmin?: boolean }) {
@@ -80,16 +81,8 @@ export async function GET(req: NextRequest) {
       )
     }
 
-    // Resolve territory rule
-    const countryLower = org.country?.toLowerCase() || ''
-    const currencyUpper = org.currency?.toUpperCase() || ''
-    let territoryCode: TerritoryCode = 'SA'
-    if (currencyUpper === 'OMR' || countryLower.includes('oman')) territoryCode = 'OM'
-    else if (currencyUpper === 'SAR' || countryLower.includes('saudi')) territoryCode = 'SA'
-    else if (currencyUpper === 'BHD' || countryLower.includes('bahrain')) territoryCode = 'BH'
-    else if (currencyUpper === 'QAR' || countryLower.includes('qatar')) territoryCode = 'QA'
-    else if (currencyUpper === 'MVR' || countryLower.includes('maldives')) territoryCode = 'MV'
-    else if (currencyUpper === 'INR' || countryLower.includes('india')) territoryCode = 'IN'
+    // Resolve territory rule from the branch's legal entity (not the old org.country default)
+    const territoryCode: TerritoryCode = await resolveTenantTerritory({ organizationId: orgId, branchId })
 
     const territory = getTerritory(territoryCode)
 

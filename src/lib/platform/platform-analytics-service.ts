@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client'
 import prisma from '@/lib/db/prisma'
+import { tenantCurrencies } from '@/lib/territory/tenant-territory'
 
 export interface ChemistItemFinancialRecord {
   productId: string
@@ -184,6 +185,8 @@ export async function getPlatformChemistAnalytics(): Promise<PlatformAnalyticsDa
   let rollupStaffCount = 0
   const excludedFromRollup: PlatformRollupSummary['excludedFromRollup'] = []
 
+  // Currency per shop from its legal entities (org.currency is an old field that defaults to INR)
+  const currencyByOrg = await tenantCurrencies(organizations)
   for (const org of organizations) {
     const branchIds = org.branches.map((b) => b.id)
 
@@ -497,7 +500,7 @@ export async function getPlatformChemistAnalytics(): Promise<PlatformAnalyticsDa
     // Phase 5 (workbook §10.3): never add INR, OMR, BHD and SAR as one unit. The platform
     // totals cover INR shops only; other-currency shops are listed for the owner to see apart
     // (consolidated, FX-converted figures: Reports → Consolidated, or Owner console revenue).
-    const shopCurrency = (org.currency || 'INR').toUpperCase()
+    const shopCurrency = currencyByOrg.get(org.id) ?? (org.currency || 'INR').toUpperCase()
     if (shopCurrency === ROLLUP_CURRENCY) {
       rollupRevenue += grossRevenue
       rollupPurchases += totalPurchaseAmt
