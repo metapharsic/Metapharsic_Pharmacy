@@ -132,7 +132,8 @@ export const config = {
      * - /api/auth (NextAuth API)
      * - /api/reports/daily-closing, /api/cron (automated EOD report and cron triggers)
      * - /_next/static, /_next/image, /favicon.ico (static files)
+     * - root-level images from /public, e.g. /logo.png (shown on the login page)
      */
-    '/((?!login|register|reset-password|pos-camera|api/pos2/strip-camera-bridge|api/auth|api/login-threads|api/territory|api/tax|api/serialization|api/narcotics|api/platform/cloud|api/platform/applications/heartbeat|api/platform/app-gateway|api/reset-password|api/reports/daily-closing|api/cron|_next/static|_next/image|favicon.ico|public).*)',
+    '/((?!login|register|reset-password|pos-camera|api/pos2/strip-camera-bridge|api/auth|api/login-threads|api/territory|api/tax|api/serialization|api/narcotics|api/platform/cloud|api/platform/applications/heartbeat|api/platform/app-gateway|api/reset-password|api/reports/daily-closing|api/cron|_next/static|_next/image|favicon.ico|[^/]+\\.(?:png|jpg|jpeg|svg|webp)$|public).*)',
   ],
 }
