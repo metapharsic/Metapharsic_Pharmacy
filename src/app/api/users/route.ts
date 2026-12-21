@@ -3,6 +3,7 @@ import type { NextRequest } from 'next/server'
 import { NextResponse } from 'next/server'
 
 import { requirePermission, assertAssignableRoles } from '@/lib/auth/auth-helpers'
+import { generateTotpSecret } from '@/lib/auth/totp-service'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import prisma from '@/lib/db/prisma'
 import { createUserSchema } from '@/lib/validations/user'
@@ -196,6 +197,7 @@ export async function POST(req: NextRequest) {
         organizationId: targetOrgId,
         isActive: data.isActive,
         mfaEnabled: Boolean(data.mfaEnabled),
+        totpSecret: generateTotpSecret(),
         userRoles: {
           create: data.roleIds.map((roleId) => ({ roleId })),
         },

@@ -5,11 +5,12 @@
 // Create / Edit user with role selection and branch assignment
 // ─────────────────────────────────────────────────────────────
 import { zodResolver } from '@hookform/resolvers/zod'
-import { CheckCircle2, Loader2 } from 'lucide-react'
+import { CheckCircle2, Loader2, QrCode } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { z } from 'zod'
 
+import { MfaQrSetupCard } from '@/components/auth/mfa-qr-setup-card'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -78,6 +79,7 @@ export function UserForm({ initialData, onSuccess, onCancel }: UserFormProps) {
   const [branches, setBranches] = useState<BranchOption[]>([])
   const [loadingMeta, setLoadingMeta] = useState(true)
   const [passwordConfirmedModalOpen, setPasswordConfirmedModalOpen] = useState(false)
+  const [createdUserQr, setCreatedUserQr] = useState<{ id: string; name: string; email: string } | null>(null)
 
   const {
     register,
@@ -149,6 +151,7 @@ export function UserForm({ initialData, onSuccess, onCancel }: UserFormProps) {
     })
 
     if (res.ok) {
+      const json = (await res.json().catch(() => ({}))) as { data?: { id?: string; name?: string; email?: string } }
       const passwordChanged = Boolean(body.password)
       toast.success(
         passwordChanged
@@ -157,7 +160,13 @@ export function UserForm({ initialData, onSuccess, onCancel }: UserFormProps) {
             ? 'User updated successfully'
             : 'User created successfully'
       )
-      if (passwordChanged) {
+      if (!isEditing && json.data?.id) {
+        setCreatedUserQr({
+          id: json.data.id,
+          name: json.data.name || body.name,
+          email: json.data.email || body.email,
+        })
+      } else if (passwordChanged) {
         setValue('password', '')
         setPasswordConfirmedModalOpen(true)
       } else {
@@ -314,6 +323,44 @@ export function UserForm({ initialData, onSuccess, onCancel }: UserFormProps) {
           {isEditing ? 'Save Changes' : 'Create User'}
         </Button>
       </div>
+
+      {/* Newly Registered User Authenticator QR Setup Dialog */}
+      <Dialog
+        open={Boolean(createdUserQr)}
+        onOpenChange={(open) => {
+          if (!open) {
+            setCreatedUserQr(null)
+            onSuccess?.()
+          }
+        }}
+      >
+        <DialogContent className="max-w-xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <QrCode className="h-5 w-5 text-teal-600" />
+              Register in Authenticator App
+            </DialogTitle>
+            <DialogDescription>
+              Scan this QR code with Google Authenticator, Microsoft Authenticator, or 1Password for{' '}
+              <span className="font-semibold text-foreground">{createdUserQr?.email}</span>.
+            </DialogDescription>
+          </DialogHeader>
+          {createdUserQr && (
+            <MfaQrSetupCard userId={createdUserQr.id} title={createdUserQr.name || createdUserQr.email} />
+          )}
+          <DialogFooter>
+            <Button
+              type="button"
+              onClick={() => {
+                setCreatedUserQr(null)
+                onSuccess?.()
+              }}
+            >
+              Done
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       {/* Password Change Confirmation Popup */}
       <Dialog

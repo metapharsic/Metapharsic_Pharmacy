@@ -3,6 +3,7 @@
 import { CheckCircle2, ClipboardList, FileUp, Loader2, Plus, RefreshCw, XCircle } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
+import { MfaQrSetupCard } from '@/components/auth/mfa-qr-setup-card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -80,6 +81,7 @@ interface CaseDetail {
   readiness: Readiness[]
 }
 interface Credentials {
+  userId?: string
   storeCode: string
   email: string
   initialPassword: string
@@ -542,13 +544,21 @@ export function OnboardingPanel() {
 
       {creds && (
         <Card className="border-emerald-400">
-          <CardContent className="space-y-1 py-3 text-sm">
-            <p className="font-semibold text-emerald-700">Tenant created. Give these to the owner now; the password is shown only once.</p>
-            <p>
-              Store code: <b>{creds.storeCode}</b> · Login: <b>{creds.email}</b> · Temporary password:{' '}
-              <code className="rounded bg-muted px-1">{creds.initialPassword}</code>
-            </p>
-            <p className="text-xs text-muted-foreground">The owner must change the password at first login. Starter staff logins use the same password.</p>
+          <CardContent className="space-y-3 py-3 text-sm">
+            <div className="space-y-1">
+              <p className="font-semibold text-emerald-700">Tenant created. Give these to the owner now; the password is shown only once.</p>
+              <p>
+                Store code: <b>{creds.storeCode}</b> · Login: <b>{creds.email}</b> · Temporary password:{' '}
+                <code className="rounded bg-muted px-1">{creds.initialPassword}</code>
+              </p>
+              <p className="text-xs text-muted-foreground">The owner must change the password at first login. Starter staff logins use the same password.</p>
+            </div>
+            {creds.userId && (
+              <MfaQrSetupCard
+                userId={creds.userId}
+                title={`Register ${creds.email} in Authenticator`}
+              />
+            )}
           </CardContent>
         </Card>
       )}

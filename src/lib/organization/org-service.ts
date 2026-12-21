@@ -5,6 +5,7 @@ import type { Organization, Branch, OrganizationSetting, Prisma } from '@prisma/
 import bcrypt from 'bcryptjs'
 
 import prisma from '@/lib/db/prisma'
+import { generateTotpSecret } from '@/lib/auth/totp-service'
 import { ensureTenantSaasRecords, type TenantSaasResult } from '@/lib/onboarding/tenant-saas-records'
 import { TerritoryCode, TERRITORIES } from '@/lib/territory/territory-config'
 import {
@@ -398,6 +399,7 @@ export async function onboardChemistShop(input: OnboardChemistShopInput) {
       phone: resolvedPhone,
       isActive: true,
       mustChangePassword: Boolean(input.mustChangePassword),
+      totpSecret: generateTotpSecret(),
       userRoles: ownerRole
         ? {
             create: { roleId: ownerRole.id },
@@ -420,6 +422,7 @@ export async function onboardChemistShop(input: OnboardChemistShopInput) {
           organizationId: org.id,
           branchId: branch.id,
           isActive: true,
+          totpSecret: generateTotpSecret(),
           userRoles: { create: { roleId: managerRole.id } },
         },
       })
@@ -433,6 +436,7 @@ export async function onboardChemistShop(input: OnboardChemistShopInput) {
           organizationId: org.id,
           branchId: branch.id,
           isActive: true,
+          totpSecret: generateTotpSecret(),
           userRoles: { create: { roleId: pharmacistRole.id } },
         },
       })
@@ -446,6 +450,7 @@ export async function onboardChemistShop(input: OnboardChemistShopInput) {
           organizationId: org.id,
           branchId: branch.id,
           isActive: true,
+          totpSecret: generateTotpSecret(),
           userRoles: { create: { roleId: cashierRole.id } },
         },
       })
@@ -514,6 +519,7 @@ export async function onboardChemistShop(input: OnboardChemistShopInput) {
       email: adminUser.email,
     },
     credentials: {
+      userId: adminUser.id,
       storeCode: cleanCode,
       email: adminUser.email,
       initialPassword: rawPassword,

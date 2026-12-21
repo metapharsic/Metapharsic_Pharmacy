@@ -73,6 +73,7 @@ import {
 } from '@/components/ui/select'
 import { useToast } from '@/lib/hooks/use-toast'
 import type { ChemistFinancialStats, PlatformAnalyticsData } from '@/lib/platform/platform-analytics-service'
+import { MfaQrSetupCard } from '@/components/auth/mfa-qr-setup-card'
 import { ChemistExcelExportDialog } from '@/components/platform/chemist-excel-export-dialog'
 import { SystemMonitoringPanel } from '@/components/platform/system-monitoring-panel'
 import { ApplicationRegistryPanel } from '@/components/platform/application-registry-panel'
@@ -376,6 +377,7 @@ export default function PlatformSuperAdminPage() {
 
   // Onboard modal state
   const [onboardOpen, setOnboardOpen] = useState<boolean>(false)
+  const [onboardedAdminQr, setOnboardedAdminQr] = useState<{ id: string; email: string; name: string } | null>(null)
   const [onboarding, setOnboarding] = useState<boolean>(false)
   const [formData, setFormData] = useState({
     code: '',
@@ -474,6 +476,13 @@ export default function PlatformSuperAdminPage() {
           `All 5 phases linked: ${rep?.phase1ProductsCreated || 14} medicines, ${rep?.phase2BatchesCreated || 14} batches, ${rep?.phase3TaxRegime || 'Sovereign'} tax rules, and bound to ${rep?.phase5VpcPod || 'Private VPC'}.`
         )
         setOnboardOpen(false)
+        if (json.data?.adminUser?.id) {
+          setOnboardedAdminQr({
+            id: json.data.adminUser.id,
+            email: json.data.adminUser.email,
+            name: json.data.adminUser.name || formData.adminName,
+          })
+        }
         setFormData({
           code: '',
           name: '',
@@ -2887,6 +2896,33 @@ export default function PlatformSuperAdminPage() {
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      {/* Post-Onboarding Authenticator QR Setup Dialog */}
+      <Dialog open={Boolean(onboardedAdminQr)} onOpenChange={(open) => !open && setOnboardedAdminQr(null)}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <ShieldCheck className="h-5 w-5 text-teal-600" />
+              Register Chemist Admin in Authenticator
+            </DialogTitle>
+            <DialogDescription>
+              Scan this QR code with Google Authenticator or Microsoft Authenticator for{' '}
+              <span className="font-semibold text-foreground">{onboardedAdminQr?.email}</span>.
+            </DialogDescription>
+          </DialogHeader>
+          {onboardedAdminQr && (
+            <MfaQrSetupCard
+              userId={onboardedAdminQr.id}
+              title={onboardedAdminQr.name || onboardedAdminQr.email}
+            />
+          )}
+          <DialogFooter>
+            <Button type="button" onClick={() => setOnboardedAdminQr(null)}>
+              Done
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

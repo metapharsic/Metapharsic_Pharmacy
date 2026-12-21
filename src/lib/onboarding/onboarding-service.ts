@@ -458,7 +458,7 @@ function tempPassword(): string {
 
 export interface ActionResult {
   case: OnboardingCase
-  credentials?: { storeCode: string; email: string; initialPassword: string; loginUrl: string }
+  credentials?: { userId?: string; storeCode: string; email: string; initialPassword: string; loginUrl: string }
   warnings?: string[]
 }
 
@@ -556,6 +556,7 @@ export async function performAction(
         data.organizationId = result.organization.id
         data.provisionedAt = now
         credentials = {
+          userId: result.credentials.userId,
           storeCode: result.credentials.storeCode,
           email: result.credentials.email,
           initialPassword: password,
