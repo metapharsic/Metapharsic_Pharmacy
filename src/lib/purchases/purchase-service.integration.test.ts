@@ -5,8 +5,8 @@
 // Purchase Management — Real-Postgres integration tests.
 //
 // These run against the dedicated local test container when
-// DATABASE_URL is set (jest.setup.ts defaults it to the `pharma_test`
-// schema on localhost:5435). The suite skips itself when no DB is
+// TEST_DATABASE_URL is set (they TRUNCATE tables, so never point it at
+// a database you want to keep). The suite skips itself when no DB is
 // configured so the unit suite can run offline anywhere.
 //
 // Coverage: supplier CRUD, PO lifecycle, GRN (batch/inventory/IN
@@ -34,7 +34,9 @@ import {
 } from '@/lib/purchases/purchase-service'
 import { createSupplierSchema } from '@/lib/validations/purchase'
 
-const HAS_DB = Boolean(process.env.DATABASE_URL)
+// Destructive: only runs against a dedicated database named by TEST_DATABASE_URL,
+// never the development DATABASE_URL.
+const HAS_DB = Boolean(process.env.TEST_DATABASE_URL)
 
 // ─── Fixture state ────────────────────────────────────────────
 
@@ -148,6 +150,7 @@ async function seedFixtures(): Promise<Fixtures> {
 
   const para = await prisma.product.create({
     data: {
+      organizationId: org1.id,
       name: 'Paracetamol 500',
       sku: 'P-001',
       barcode: '89010001',
@@ -161,6 +164,7 @@ async function seedFixtures(): Promise<Fixtures> {
   })
   const aspirin = await prisma.product.create({
     data: {
+      organizationId: org1.id,
       name: 'Aspirin 100',
       sku: 'P-002',
       barcode: '89010002',
@@ -174,17 +178,17 @@ async function seedFixtures(): Promise<Fixtures> {
   })
 
   const supplierA = await prisma.supplier.create({
-    data: { name: 'Medicare Distributors', creditDays: 30, outstandingBalance: 0, isActive: true },
+    data: { organizationId: org1.id, name: 'Medicare Distributors', creditDays: 30, outstandingBalance: 0, isActive: true },
   })
   const supplierB = await prisma.supplier.create({
-    data: { name: 'Zenith Pharma', creditDays: 60, outstandingBalance: 0, isActive: true },
+    data: { organizationId: org1.id, name: 'Zenith Pharma', creditDays: 60, outstandingBalance: 0, isActive: true },
   })
 
   return {
-    globalActor: { id: userA.id, branchId: null },
-    branchAUser: { id: userA.id, branchId: branchA.id },
-    branchBUser: { id: userB.id, branchId: branchB.id },
-    otherOrgUser: { id: userOther.id, branchId: branchC.id },
+    globalActor: { id: userA.id, branchId: null, organizationId: org1.id },
+    branchAUser: { id: userA.id, branchId: branchA.id, organizationId: org1.id },
+    branchBUser: { id: userB.id, branchId: branchB.id, organizationId: org1.id },
+    otherOrgUser: { id: userOther.id, branchId: branchC.id, organizationId: org2.id },
     branchA: branchA.id,
     branchB: branchB.id,
     branchC: branchC.id,
@@ -1510,8 +1514,10 @@ describeDb('Purchase management integration (real Postgres)', () => {
 
   it('PurchaseItem.mrp is derived from Product master at PO creation', async () => {
     // Create a product with a specific MRP
+    const customOrg = await prisma.branch.findUniqueOrThrow({ where: { id: fx.branchA }, select: { organizationId: true } })
     const customProduct = await prisma.product.create({
       data: {
+        organizationId: customOrg.organizationId,
         name: 'Custom Drug',
         sku: 'CUSTOM-001',
         barcode: '99999999',
@@ -1584,4 +1590,42 @@ describeDb('Purchase management integration (real Postgres)', () => {
       expect(p?.branchId).toBe(fx.branchAUser.branchId)
     }
   })
+
+  it('Phase 2: purchase from another state records IGST input tax with the rule', async () => {
+    await prisma.country.upsert({
+      where: { code: 'IN' },
+      update: {},
+      create: { code: 'IN', name: 'India', currency: 'INR', currencyDecimals: 2, timezone: 'Asia/Kolkata', taxRegime: 'GST' },
+    })
+    await prisma.taxRule.upsert({
+      where: { countryCode_taxCategory_version: { countryCode: 'IN', taxCategory: 'GST_12', version: 1 } },
+      update: {},
+      create: {
+        countryCode: 'IN', regime: 'GST', taxCategory: 'GST_12', rate: 12, version: 1,
+        components: { intra: [{ code: 'CGST', rate: 6 }, { code: 'SGST', rate: 6 }], inter: [{ code: 'IGST', rate: 12 }] },
+        effectiveFrom: new Date('2017-07-01T00:00:00Z'), source: 'test',
+      },
+    })
+    const { clearTaxRuleCache } = await import('@/lib/tax/tax-rule-service')
+    clearTaxRuleCache()
+    const branch = await prisma.branch.findUniqueOrThrow({ where: { id: fx.branchA } })
+    const le = await prisma.legalEntity.create({
+      data: { organizationId: branch.organizationId, countryCode: 'IN', legalName: 'Org One', stateCode: '36', currency: 'INR' },
+    })
+    await prisma.branch.update({ where: { id: fx.branchA }, data: { legalEntityId: le.id } })
+    await prisma.supplier.update({ where: { id: fx.supplierId }, data: { gstin: '27AAPFU0939F1ZV' } })
+
+    const po = await createPurchase(
+      poCommand(fx, { items: [{ productId: fx.para, orderedQuantity: 10, unitCost: 10, discountPercent: 0, taxPercent: 12 }] }),
+      fx.branchAUser
+    )
+    const lines = await prisma.transactionTaxLine.findMany({ where: { txnType: 'PURCHASE', txnId: po.id } })
+    expect(lines.map((l) => [l.component, Number(l.rate), Number(l.amount), Number(l.taxableAmount)])).toEqual([['IGST', 12, 12, 100]])
+    expect(lines[0].taxRuleId).not.toBeNull()
+    const row = await prisma.purchase.findUniqueOrThrow({ where: { id: po.id } })
+    expect(row.currency).toBe('INR')
+    expect(row.legalEntityId).toBe(le.id)
+    await prisma.$executeRawUnsafe('DELETE FROM transaction_tax_lines')
+  })
 })
+

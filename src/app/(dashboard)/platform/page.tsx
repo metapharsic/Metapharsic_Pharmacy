@@ -10,6 +10,7 @@ import {
   Calendar,
   CheckCircle2,
   ChevronRight,
+  ClipboardList,
   CreditCard,
   Database,
   Download,
@@ -74,6 +75,13 @@ import { useToast } from '@/lib/hooks/use-toast'
 import type { ChemistFinancialStats, PlatformAnalyticsData } from '@/lib/platform/platform-analytics-service'
 import { ChemistExcelExportDialog } from '@/components/platform/chemist-excel-export-dialog'
 import { SystemMonitoringPanel } from '@/components/platform/system-monitoring-panel'
+import { ApplicationRegistryPanel } from '@/components/platform/application-registry-panel'
+import { CountryLaunchPanel } from '@/components/platform/country-launch-panel'
+import { OwnerConsolePanel } from '@/components/platform/owner-console-panel'
+import { AppIntegrationPanel } from '@/components/platform/app-integration-panel'
+import { ScalePanel } from '@/components/platform/scale-panel'
+import { TaxRulesFxPanel } from '@/components/platform/tax-rules-fx-panel'
+import { OnboardingPanel } from '@/components/platform/onboarding-panel'
 import { UserGovernancePanel } from '@/components/platform/user-governance-panel'
 import { SubscriptionLicensingPanel } from '@/components/platform/subscription-licensing-panel'
 import { SidebarAssignmentPanel } from '@/components/platform/sidebar-assignment-panel'
@@ -185,7 +193,7 @@ export default function PlatformSuperAdminPage() {
   // Tab State: Monitoring, Users, IAM, GeoZones, Cloud, Sidebar Delegation, Subscriptions, Financials, Shops, WhatsApp, Catalog
   const searchParams = useSearchParams()
   const tabFromUrl = searchParams?.get('tab') as any
-  const [activeTab, setActiveTab] = useState<'monitoring' | 'users' | 'iam' | 'sidebar' | 'geozones' | 'shops' | 'subscriptions' | 'financials' | 'whatsapp' | 'cloud' | 'smtp' | 'catalog'>('monitoring')
+  const [activeTab, setActiveTab] = useState<'monitoring' | 'users' | 'iam' | 'sidebar' | 'geozones' | 'onboarding' | 'shops' | 'subscriptions' | 'financials' | 'whatsapp' | 'cloud' | 'smtp' | 'catalog'>('monitoring')
 
   useEffect(() => {
     if (
@@ -813,6 +821,11 @@ export default function PlatformSuperAdminPage() {
               <span className="text-[10px] text-muted-foreground">
                 Across {analytics.platformSummary.totalShopsCount} shops ({analytics.platformSummary.totalBranchesCount} branches)
               </span>
+              {(analytics.platformSummary.excludedFromRollup?.length ?? 0) > 0 && (
+                <span className="block text-[10px] text-amber-600">
+                  INR shops only. Not added: {analytics.platformSummary.excludedFromRollup.map((x) => `${x.organizationName} (${x.currency})`).join(', ')}
+                </span>
+              )}
             </CardContent>
           </Card>
 
@@ -970,6 +983,20 @@ export default function PlatformSuperAdminPage() {
         >
           <Globe className="h-4 w-4 text-emerald-600" />
           <span>Sovereign Geopolitical Zones &amp; Cross-Border Radar</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveTab('onboarding')}
+          className={cn(
+            'pb-2.5 border-b-2 transition-all flex items-center gap-2 whitespace-nowrap',
+            activeTab === 'onboarding'
+              ? 'border-primary text-primary font-bold'
+              : 'border-transparent text-muted-foreground hover:text-foreground'
+          )}
+        >
+          <ClipboardList className="h-4 w-4" />
+          <span>Onboarding</span>
         </button>
 
         <button
@@ -1141,9 +1168,26 @@ export default function PlatformSuperAdminPage() {
             </Card>
           )}
 
+          <ApplicationRegistryPanel />
+
+          <OwnerConsolePanel />
+
+          {/* Phase 6: connect SmartMart AI, ETP and later apps */}
+          <AppIntegrationPanel />
+
+          {/* Phase 7: dedicated databases, residency, company SSO, backups, load tests */}
+          <ScalePanel />
+
+          <CountryLaunchPanel />
+
+          <TaxRulesFxPanel />
+
           <SystemMonitoringPanel />
         </div>
       )}
+
+      {/* ─── TAB: CHEMIST ONBOARDING (Phase 3) ─── */}
+      {activeTab === 'onboarding' && <OnboardingPanel />}
 
       {/* ─── TAB: IAM SECURITY POLICY RULES ─── */}
       {activeTab === 'iam' && <IAMPolicyPanel />}

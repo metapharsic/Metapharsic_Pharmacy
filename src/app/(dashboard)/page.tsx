@@ -106,6 +106,7 @@ async function getDashboardStats(permissions: {
               where: {
                 ...branchScope,
                 availableQuantity: { lte: 10, gt: 0 },
+                product: { isActive: true },
               },
             })
             .catch(() => 0)
@@ -116,6 +117,7 @@ async function getDashboardStats(permissions: {
               where: {
                 status: 'ACTIVE',
                 ...batchScope,
+                product: { isActive: true },
                 expiryDate: {
                   gte: new Date(),
                   lte: new Date(Date.now() + 90 * 24 * 60 * 60 * 1000),
@@ -130,6 +132,7 @@ async function getDashboardStats(permissions: {
               where: {
                 status: 'ACTIVE',
                 ...batchScope,
+                product: { isActive: true },
                 expiryDate: {
                   gte: new Date(),
                   lte: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),

@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 
 import { requireAuth } from '@/lib/auth/auth-helpers'
+import { requireOrgId } from '@/lib/auth/require-org-id'
 import { createDoctor, listDoctors } from '@/lib/doctors/doctor-service'
 
 const createDoctorSchema = z.object({
@@ -50,7 +51,7 @@ export async function POST(req: NextRequest) {
 
     const doctor = await createDoctor({
       ...parsed,
-      organizationId: user.isSuperAdmin ? undefined : user.organizationId || undefined,
+      organizationId: requireOrgId(user),
     })
     return NextResponse.json(
       { success: true, data: doctor, message: `Doctor ${doctor.name} added successfully` },
@@ -65,7 +66,7 @@ export async function POST(req: NextRequest) {
     }
     return NextResponse.json(
       { success: false, error: { code: 'ERROR', message: err.message || 'Failed to create doctor' } },
-      { status: 500 }
+      { status: String(err?.message).startsWith('Forbidden') ? 403 : 500 }
     )
   }
 }

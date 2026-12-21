@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { ZodError } from 'zod'
 
 import { requirePermission } from '@/lib/auth/auth-helpers'
+import { requireOrgId } from '@/lib/auth/require-org-id'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import {
   createCategory,
@@ -71,7 +72,7 @@ export async function POST(req: NextRequest) {
       imageUrl: data.imageUrl || null,
       sortOrder: data.sortOrder,
       isActive: data.isActive,
-      organizationId: user.organizationId || null,
+      organizationId: requireOrgId(user),
     })
 
     return NextResponse.json(

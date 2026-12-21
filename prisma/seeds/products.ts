@@ -1097,7 +1097,7 @@ export async function seedProducts(prisma: PrismaClient) {
     const existingProduct = await prisma.product.findFirst({
       where: {
         sku: productData.sku,
-        OR: [{ organizationId: 'default-org' }, { organizationId: null }],
+        organizationId: 'default-org',
       },
     })
     const product = existingProduct

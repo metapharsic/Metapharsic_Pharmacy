@@ -2,6 +2,8 @@ import type { Prisma } from '@prisma/client'
 
 import prisma from '@/lib/db/prisma'
 import { assertBranchAccess } from '@/lib/inventory/branch-access'
+import { recordReturnTaxLines } from '@/lib/tax/tax-rule-service'
+import { queueReturnEInvoice } from '@/lib/einvoice/einvoice-service'
 import type {
   CreateSaleReturnInput,
   CreditNoteQueryParams,
@@ -107,6 +109,9 @@ export async function createSaleReturn(input: CreateSaleReturnInput, actor: Retu
     totalAmount: number
     restockDecision: 'RESTOCK' | 'QUARANTINE' | 'DAMAGE_WRITE_OFF'
     batchId: string | null
+    /** Taxable value of the returned units (for the tax reversal). */
+    taxableAmount: number
+    taxPercent: number
   }[] = []
 
   for (const line of input.items) {
@@ -136,6 +141,10 @@ export async function createSaleReturn(input: CreateSaleReturnInput, actor: Retu
       totalAmount: lineTotal,
       restockDecision: line.restockDecision ?? 'RESTOCK',
       batchId: resolvedBatchId,
+      taxableAmount:
+        ((Number(saleItem.totalAmount) - Number(saleItem.taxAmount ?? 0)) / saleItem.quantity) *
+        line.quantity,
+      taxPercent: Number(saleItem.taxPercent ?? 0),
     })
   }
 
@@ -170,6 +179,18 @@ export async function createSaleReturn(input: CreateSaleReturnInput, actor: Retu
           })),
         },
       },
+    })
+
+    // Reverse the output tax of the returned units (credit note), Phase 2 tax engine.
+    await recordReturnTaxLines(tx, {
+      branchId: sale.branchId,
+      original: { type: 'SALE', id: sale.id },
+      returnDoc: { type: 'SALE_RETURN', id: saleReturn.id, date: new Date() },
+      items: processedLines.map((l) => ({
+        productId: l.productId,
+        taxableAmount: l.taxableAmount,
+        ratePercent: l.taxPercent,
+      })),
     })
 
     // 2. Increment returnedQuantity on each SaleItem
@@ -338,6 +359,9 @@ export async function createSaleReturn(input: CreateSaleReturnInput, actor: Retu
       include: saleReturnInclude,
     })
   })
+
+  // Phase 4: credit note e-invoice (ZATCA 381 / IRP CRN) after commit
+  if (result) await queueReturnEInvoice(result.id)
 
   return result
 }

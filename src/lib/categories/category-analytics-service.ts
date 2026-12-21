@@ -4,7 +4,6 @@
 // expiry risks, low stock alerts, and regulatory classification.
 // ─────────────────────────────────────────────────────────────
 import prisma from '@/lib/db/prisma'
-import { isLegacyOrganization } from '@/lib/organization/legacy-check'
 
 export interface CategoryAnalyticsMetric {
   categoryId: string
@@ -57,8 +56,8 @@ export async function getCategoryAnalytics(
   if (organizationId === '__NO_ACCESS__') {
     catOrgWhere = { organizationId: '__NO_ACCESS__' }
   } else if (organizationId) {
-    const legacy = await isLegacyOrganization(organizationId)
-    catOrgWhere = legacy ? { OR: [{ organizationId: null }, { organizationId }] } : { organizationId }
+    // Category.organizationId is NOT NULL since Phase 1 (legacy null rows backfilled)
+    catOrgWhere = { organizationId }
   }
 
   const categories = await prisma.category.findMany({

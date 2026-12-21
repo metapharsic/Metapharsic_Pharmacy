@@ -3,9 +3,13 @@ import { NextResponse } from 'next/server'
 import { z } from 'zod'
 
 import { requirePermission } from '@/lib/auth/auth-helpers'
+import { requireOrgId } from '@/lib/auth/require-org-id'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import prisma from '@/lib/db/prisma'
+import { setTenantDbContext } from '@/lib/db/tenant-db-context'
 import { round2 } from '@/lib/sales/pricing'
+import { rebuildSaleTaxLines } from '@/lib/tax/tax-rule-service'
+import { queueSaleEInvoice } from '@/lib/einvoice/einvoice-service'
 
 export const dynamic = 'force-dynamic'
 
@@ -35,13 +39,34 @@ export async function POST(req: NextRequest) {
     const user = await requirePermission(PERMISSIONS.SALES_CREATE)
     const body: unknown = await req.json()
     const input = scanDispenseSchema.parse(body)
+    const organizationId = requireOrgId(user)
 
-    // 1. Resolve branch
+    // 1. Resolve branch — strictly inside the caller's organization
     const branch = await prisma.branch.findFirst({
-      where: input.branchId ? { id: input.branchId } : { isActive: true },
-      select: { id: true, invoicePrefix: true, invoiceCounter: true },
+      where: input.branchId
+        ? { id: input.branchId, organizationId }
+        : { organizationId, isActive: true },
+      select: {
+        id: true,
+        invoicePrefix: true,
+        invoiceCounter: true,
+        name: true,
+        address: true,
+        city: true,
+        state: true,
+        pincode: true,
+        phone: true,
+        email: true,
+        gstin: true,
+        dlNumber: true,
+        organization: { select: { name: true, legalName: true } },
+        legalEntity: { select: { legalName: true, taxId: true, licenceNo: true } },
+      },
     })
-    const branchId = branch?.id ?? 'default-branch'
+    if (!branch) {
+      throw new Error('Forbidden: branch not found in your organization')
+    }
+    const branchId = branch.id
 
     // 2. Compute pro-rated cut tablet pricing
     const pricePerTab = round2(input.mrp / input.tabsPerStrip)
@@ -60,20 +85,21 @@ export async function POST(req: NextRequest) {
 
     // 3. Atomic Transaction for Cut-Strip Dispense & POS Bill
     const result = await prisma.$transaction(async (tx) => {
+      await setTenantDbContext(tx, organizationId)
       // A. Resolve or create Product
       let productId = input.productId
       let prodSku = `SKU-${Date.now().toString().slice(-6)}`
 
       if (!productId) {
         const existingProd = await tx.product.findFirst({
-          where: { name: { contains: input.productName.split(' ')[0], mode: 'insensitive' } },
+          where: { organizationId, name: { contains: input.productName.split(' ')[0], mode: 'insensitive' } },
         })
         if (existingProd) {
           productId = existingProd.id
           prodSku = existingProd.sku
         } else {
           const defaultCategory = await tx.category.findFirst({
-            where: { isActive: true },
+            where: { organizationId, isActive: true },
             select: { id: true },
           })
           const newProduct = await tx.product.create({
@@ -86,6 +112,7 @@ export async function POST(req: NextRequest) {
               mrp: input.mrp,
               drugSchedule: 'NONE',
               createdById: user.id,
+              organizationId,
               categories: defaultCategory
                 ? { create: [{ categoryId: defaultCategory.id }] }
                 : undefined,
@@ -94,11 +121,12 @@ export async function POST(req: NextRequest) {
           productId = newProduct.id
         }
       } else {
-        const prod = await tx.product.findUnique({
-          where: { id: productId },
+        const prod = await tx.product.findFirst({
+          where: { id: productId, organizationId },
           select: { sku: true },
         })
-        if (prod) prodSku = prod.sku
+        if (!prod) throw new Error('Forbidden: product not found in your organization')
+        prodSku = prod.sku
       }
 
       const purchaseCost = round2(input.mrp * 0.72)
@@ -163,7 +191,7 @@ export async function POST(req: NextRequest) {
       if (input.customerName) {
         let customer = input.customerPhone
           ? await tx.customer.findFirst({
-              where: { phone: input.customerPhone },
+              where: { phone: input.customerPhone, organizationId },
             })
           : null
 
@@ -173,6 +201,7 @@ export async function POST(req: NextRequest) {
               name: input.customerName.trim(),
               phone: input.customerPhone?.trim() || `98${Date.now().toString().slice(-8)}`,
               creditLimit: 5000,
+              organizationId,
             },
           })
         }
@@ -255,6 +284,9 @@ export async function POST(req: NextRequest) {
         },
       })
 
+      // Phase 2 tax engine: output tax by component, with the rule used
+      await rebuildSaleTaxLines(tx, sale.id)
+
       return {
         saleId: sale.id,
         invoiceNumber: sale.invoiceNumber,
@@ -275,22 +307,23 @@ export async function POST(req: NextRequest) {
         customerName: input.customerName || 'Walk-in Patient',
         remainingStock: inventory.availableQuantity,
         createdAt: sale.saleDate.toISOString(),
+        // Phase 4: the receipt shows this shop's own registered details (never demo data)
         branch: {
-          name: 'METAPHARSIC PHARMACARE & HEALTHCARE',
-          legalName: 'Metapharsic Healthcare Solutions Pvt. Ltd.',
-          address: '123, Healthcare Complex, Medical Square, Health Nagar',
-          city: 'Bangalore',
-          state: 'Karnataka',
-          pincode: '560001',
-          phone: '+91 98765 43210 / 080-23456789',
-          email: 'billing@metapharsic.com',
-          gstin: '29ABCDE1234F1Z5',
-          dlNumber: 'DL-20B-KA-12345 / DL-21B-KA-67890',
-          fssaiNumber: '11524000000123',
-          regPharmacist: 'R.Ph. Anita Roy (Reg. No: 129482)',
+          name: branch.organization?.name || branch.name,
+          legalName: branch.legalEntity?.legalName || branch.organization?.legalName || branch.organization?.name || null,
+          address: branch.address,
+          city: branch.city,
+          state: branch.state,
+          pincode: branch.pincode,
+          phone: branch.phone,
+          email: branch.email,
+          gstin: branch.legalEntity?.taxId || branch.gstin,
+          dlNumber: branch.legalEntity?.licenceNo || branch.dlNumber,
         },
       }
     })
+
+    await queueSaleEInvoice(result.saleId)
 
     return NextResponse.json({
       success: true,
@@ -306,6 +339,7 @@ export async function POST(req: NextRequest) {
       )
     }
     const message = err instanceof Error ? err.message : 'Failed to dispense and bill cut-strip'
-    return NextResponse.json({ success: false, error: { message } }, { status: 400 })
+    const status = message === 'Unauthorized' ? 401 : message.startsWith('Forbidden') ? 403 : 400
+    return NextResponse.json({ success: false, error: { message } }, { status })
   }
 }

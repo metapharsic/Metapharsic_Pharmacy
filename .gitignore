@@ -63,3 +63,13 @@ logs/
 *.zip
 *.tsbuildinfo
 
+
+# Launcher state flags
+prisma/.last_migrated
+prisma/.last_schema_sync
+
+# Onboarding documents (Phase 3) — private, never commit
+storage/
+
+# Database backups from npm run dr:test / dr:backup (Phase 7) - keep off git, copy off-site
+/backups/

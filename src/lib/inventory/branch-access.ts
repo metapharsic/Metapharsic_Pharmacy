@@ -51,6 +51,23 @@ export async function assertBranchAccess(user: AuthUser, branchId: string): Prom
   }
 
   if (!userOrgId || targetBranch.organizationId !== userOrgId) {
+    // Phase 5 security centre: a cross-tenant branch access attempt
+    try {
+      await prisma.auditLog.create({
+        data: {
+          action: 'ACCESS_DENIED',
+          entity: 'Branch',
+          entityId: branchId,
+          userId: user.id,
+          newData: {
+            userOrganizationId: userOrgId,
+            branchOrganizationId: targetBranch.organizationId,
+          },
+        },
+      })
+    } catch {
+      // auditing must never change the access decision
+    }
     throw new Error(`Forbidden: no access to branch '${branchId}'`)
   }
 }

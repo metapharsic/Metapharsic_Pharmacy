@@ -35,7 +35,7 @@ export async function seedParties(prisma: PrismaClient) {
     const existing = await prisma.supplier.findFirst({
       where: {
         name: s.name,
-        OR: [{ organizationId: 'default-org' }, { organizationId: null }],
+        organizationId: 'default-org',
       },
     })
     if (!existing) {
@@ -84,7 +84,7 @@ export async function seedParties(prisma: PrismaClient) {
     const existing = await prisma.customer.findFirst({
       where: {
         phone: c.phone,
-        OR: [{ organizationId: 'default-org' }, { organizationId: null }],
+        organizationId: 'default-org',
       },
     })
     if (!existing) {

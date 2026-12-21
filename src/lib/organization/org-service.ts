@@ -5,6 +5,7 @@ import type { Organization, Branch, OrganizationSetting, Prisma } from '@prisma/
 import bcrypt from 'bcryptjs'
 
 import prisma from '@/lib/db/prisma'
+import { ensureTenantSaasRecords, type TenantSaasResult } from '@/lib/onboarding/tenant-saas-records'
 import { TerritoryCode, TERRITORIES } from '@/lib/territory/territory-config'
 import {
   provisionSovereignTenant,
@@ -243,6 +244,26 @@ export interface OnboardChemistShopInput {
   adminName: string
   adminEmail: string
   adminPassword?: string
+  // Phase 3: legal entity + subscription details (from an onboarding case or the 1-click form)
+  businessRegNo?: string
+  stateCode?: string
+  saasPlanCode?: string
+  onboardingStatus?: string
+  tenantAppStatus?: 'TRIAL' | 'ACTIVE'
+  mustChangePassword?: boolean
+}
+
+/** Old org plan names → SaaS plan tiers (Plan.code). */
+function toSaasPlanCode(orgPlan?: string): string {
+  switch ((orgPlan || '').toUpperCase()) {
+    case 'ENTERPRISE':
+      return 'ENTERPRISE'
+    case 'GROWTH':
+    case 'PRO':
+      return 'PRO'
+    default:
+      return 'BASIC'
+  }
 }
 
 /**
@@ -281,6 +302,16 @@ export async function onboardChemistShop(input: OnboardChemistShopInput) {
     resolveTerritoryFromZone(input.zone || input.state || input.city || 'KSA - Central Region (Riyadh)')
   const terr = TERRITORIES[resolvedTerritory] || TERRITORIES.SA
 
+  // Phase 3: a tax number belongs to one customer per country
+  const cleanTaxId = input.gstin?.trim()
+  if (cleanTaxId) {
+    const taken = await prisma.legalEntity.findFirst({
+      where: { countryCode: resolvedTerritory, taxId: cleanTaxId },
+      select: { id: true },
+    })
+    if (taken) throw new Error(`Tax number ${cleanTaxId} is already registered to another customer in ${resolvedTerritory}`)
+  }
+
   // 1. Create Organization with Sovereign Country, Currency & Timezone
   const org = await prisma.organization.create({
     data: {
@@ -302,6 +333,7 @@ export async function onboardChemistShop(input: OnboardChemistShopInput) {
       status: 'ACTIVE',
       subscriptionPlan: input.subscriptionPlan || 'PRO',
       subscriptionExpiresAt: expiresAt,
+      onboardingStatus: input.onboardingStatus || 'ACTIVE',
     },
   })
 
@@ -349,6 +381,7 @@ export async function onboardChemistShop(input: OnboardChemistShopInput) {
       branchId: branch.id,
       phone: resolvedPhone,
       isActive: true,
+      mustChangePassword: Boolean(input.mustChangePassword),
       userRoles: ownerRole
         ? {
             create: { roleId: ownerRole.id },
@@ -440,6 +473,21 @@ export async function onboardChemistShop(input: OnboardChemistShopInput) {
     console.error('Failed to auto-provision sovereign pipeline', err)
   }
 
+  // 6. Phase 3: legal entity in the tenant's country + Pharmacy subscription on a plan
+  const saas: TenantSaasResult = await ensureTenantSaasRecords({
+    organizationId: org.id,
+    countryCode: resolvedTerritory,
+    legalName: org.legalName || org.name,
+    taxId: input.gstin,
+    businessRegNo: input.businessRegNo,
+    licenceNo: input.dlNumber,
+    stateCode: input.stateCode,
+    address: input.address,
+    planCode: input.saasPlanCode || toSaasPlanCode(input.subscriptionPlan),
+    appStatus: input.tenantAppStatus || (input.subscriptionPlan === 'TRIAL' ? 'TRIAL' : 'ACTIVE'),
+    endsAt: expiresAt,
+  })
+
   return {
     success: true,
     organization: org,
@@ -456,6 +504,7 @@ export async function onboardChemistShop(input: OnboardChemistShopInput) {
       loginUrl: '/login',
     },
     sovereignReport,
+    saas,
   }
 }
 

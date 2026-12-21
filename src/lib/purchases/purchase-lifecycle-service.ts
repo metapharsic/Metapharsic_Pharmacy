@@ -14,6 +14,7 @@ import { Worker } from 'worker_threads'
 import { Prisma } from '@prisma/client'
 
 import prisma from '@/lib/db/prisma'
+import { rebuildPurchaseTaxLines } from '@/lib/tax/tax-rule-service'
 import { assertBranchAccess, type AuthUser } from '@/lib/inventory/branch-access'
 
 const {
@@ -700,6 +701,8 @@ export async function consolidateAndConvertPrsToPo(
         },
       },
     })
+
+    await rebuildPurchaseTaxLines(tx, purchase.id)
 
     // Calculate PO totals
     const subtotal = selectedPrs.reduce((sum, i) => sum + i.requiredQuantity * i.estimatedUnitCost, 0)

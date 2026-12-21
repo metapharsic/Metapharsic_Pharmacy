@@ -182,7 +182,7 @@ export async function getCustomer(
   }
 }
 
-export async function createCustomer(data: CreateCustomerInput & { organizationId?: string }) {
+export async function createCustomer(data: CreateCustomerInput & { organizationId: string }) {
   const c = await prisma.customer.create({
     data: {
       name: data.name,
@@ -197,7 +197,7 @@ export async function createCustomer(data: CreateCustomerInput & { organizationI
       creditDays: data.creditDays,
       notes: data.notes,
       isActive: data.isActive,
-      organizationId: data.organizationId || null,
+      organizationId: data.organizationId,
     },
   })
 

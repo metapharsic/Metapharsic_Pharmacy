@@ -1,4 +1,5 @@
 import type { NextRequest } from 'next/server'
+import { revalidatePath } from 'next/cache'
 import { NextResponse } from 'next/server'
 import { ZodError } from 'zod'
 
@@ -182,6 +183,12 @@ export async function DELETE(_req: NextRequest, { params }: RouteParams) {
     await prisma.auditLog.create({
       data: { userId: user.id, action: 'DELETE', entity: 'Product', entityId: params.id },
     })
+
+    revalidatePath('/')
+    revalidatePath('/inventory')
+    revalidatePath('/products')
+    revalidatePath('/batches')
+    revalidatePath('/reports')
 
     return NextResponse.json({
       success: true,

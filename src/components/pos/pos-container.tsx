@@ -1,8 +1,10 @@
 import { PosClient } from '@/components/pos/pos-client'
 import { getSession } from '@/lib/auth/auth-helpers'
 import { PERMISSIONS } from '@/lib/constants/permissions'
+import prisma from '@/lib/db/prisma'
 import { getAccessibleBranches } from '@/lib/inventory/branch-access'
 import { getPosSettings } from '@/lib/settings/settings-service'
+import { getBranchMoneyContexts } from '@/lib/tax/tax-rule-service'
 
 export async function PosContainer() {
   const session = await getSession()
@@ -26,11 +28,16 @@ export async function PosContainer() {
     getPosSettings(),
     getAccessibleBranches({ id: session.user.id, branchId: session.user.branchId }),
   ])
+  // Phase 4: per-branch currency decimals + VAT rate so the bill preview matches the posted bill
+  const money = await getBranchMoneyContexts(
+    prisma,
+    branches.map((b) => b.id)
+  )
 
   return (
     <PosClient
       user={user}
-      branches={branches.map((b) => ({ id: b.id, name: b.name, code: b.code }))}
+      branches={branches.map((b) => ({ id: b.id, name: b.name, code: b.code, money: money[b.id] ?? null }))}
       initialConfig={settings}
     />
   )

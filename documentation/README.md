@@ -1,6 +1,6 @@
 # Documentation Index
 **Metapharsic PharmaCare — Enterprise Pharmacy Management System**
-*Last Updated: December 10, 2026*
+*Last Updated: December 21, 2026*
 
 ---
 
@@ -19,6 +19,7 @@ This folder contains all documentation for Metapharsic PharmaCare organized by c
 | [Scope_Statement.md](Scope_Statement.md) | Project scope — in scope and out of scope |
 | [Stakeholder_Analysis.md](Stakeholder_Analysis.md) | Stakeholder identification and analysis |
 | [GAP_ANALYSIS.md](GAP_ANALYSIS.md) | Live codebase vs. documentation gap analysis (Dec 2026) |
+| [Project_Requirement/SaaS_Design_and_Roadmap.md](Project_Requirement/SaaS_Design_and_Roadmap.md) | Multi-app SaaS design, gaps (G1–G12) and phased roadmap for IN/OM/BH/SA (Dec 21, 2026) |
 
 ---
 

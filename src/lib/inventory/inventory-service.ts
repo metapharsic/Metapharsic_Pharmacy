@@ -230,7 +230,9 @@ export async function getInventory(
     where.branch = { organizationId }
   }
 
-  const productWhere: Prisma.ProductWhereInput = {}
+  const productWhere: Prisma.ProductWhereInput = {
+    isActive: true,
+  }
   if (organizationId) {
     productWhere.organizationId = organizationId
   }
@@ -354,8 +356,14 @@ export async function getInventorySummary(
     targetCategoryIds = await getDescendantCategoryIds(categoryId)
   }
 
-  const where: Prisma.InventoryWhereInput = branchId ? { branchId } : {}
-  const batchWhere: Prisma.BatchWhereInput = branchId ? { branchId } : {}
+  const where: Prisma.InventoryWhereInput = {
+    ...(branchId ? { branchId } : {}),
+    product: { isActive: true },
+  }
+  const batchWhere: Prisma.BatchWhereInput = {
+    ...(branchId ? { branchId } : {}),
+    product: { isActive: true },
+  }
 
   let orgBranchIds: string[] | undefined
   if (organizationId && !branchId) {

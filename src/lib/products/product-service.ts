@@ -59,9 +59,8 @@ export interface ProductListResult {
 
 async function getCategoryOrgWhere(organizationId?: string): Promise<Prisma.CategoryWhereInput> {
   if (!organizationId) return {}
-  if (organizationId === '__NO_ACCESS__') return { organizationId: '__NO_ACCESS__' }
-  const legacy = await isLegacyOrganization(organizationId)
-  return legacy ? { OR: [{ organizationId: null }, { organizationId }] } : { organizationId }
+  // Category.organizationId is NOT NULL since Phase 1: legacy null rows are backfilled to their org.
+  return { organizationId }
 }
 
 export async function getCategories(params?: {
@@ -1088,10 +1087,24 @@ export async function updateProduct(
 }
 
 export async function deleteProduct(id: string): Promise<Product> {
-  // Soft delete - mark inactive
-  return prisma.product.update({
-    where: { id },
-    data: { isActive: false },
+  // Soft delete product and clear active inventory & batch quantities atomically
+  return prisma.$transaction(async (tx) => {
+    const product = await tx.product.update({
+      where: { id },
+      data: { isActive: false, rackId: null },
+    })
+
+    await tx.inventory.updateMany({
+      where: { productId: id },
+      data: { availableQuantity: 0, totalQuantity: 0, reservedQuantity: 0 },
+    })
+
+    await tx.batch.updateMany({
+      where: { productId: id },
+      data: { status: 'EXHAUSTED', quantity: 0, reservedQuantity: 0 },
+    })
+
+    return product
   })
 }
 

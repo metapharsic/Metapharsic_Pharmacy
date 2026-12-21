@@ -24,8 +24,10 @@ import {
   formatCurrency,
   roundCurrency,
 } from '@/lib/territory/currency-service'
-import { calculateSovereignInvoiceTax } from '@/lib/tax/sovereign-tax-engine'
-import { generateZatcaTlv, ZatcaTlvResult } from '@/lib/tax/zatca-tlv-service'
+import QRCode from 'qrcode'
+
+import type { InvoiceDocument } from '@/lib/invoice/invoice-document-service'
+import { breakdownFromSavedSale } from '@/lib/tax/sovereign-tax-engine'
 import { cn } from '@/lib/utils/cn'
 
 export interface ReceiptItemBatch {
@@ -173,25 +175,27 @@ interface ReceiptInvoiceProps {
 }
 
 // ─── Default Complete Legal Credentials ──────────────────────
+// Phase 4: no demo fallbacks — a tax invoice must never show another business's
+// GSTIN/VAT no., licence or pharmacist. Missing shop details print blank (fill them in Settings).
 export const DEFAULT_PHARMACY_CREDENTIALS = {
-  name: 'METAPHARSIC PHARMACARE & HEALTHCARE',
-  nameAr: 'ميتافارسيك للرعاية الصيدلانية والصحية',
-  legalName: 'Metapharsic Healthcare Solutions Intl.',
-  legalNameAr: 'شركة ميتافارسيك لحلول الرعاية الصحية الدولية',
-  facilityType: 'Licensed Chemist & Retail Hospital Pharmacy',
-  facilityTypeAr: 'صيدلية مجتمعية مرخصة ومستودع صرف طبي معتمد',
-  address: 'King Fahd Road, Medical District / Healthcare Complex',
-  addressAr: 'طريق الملك فهد، المجمع الطبي للرعاية الصحية',
-  cityStatePin: 'Riyadh / Muscat / Manama / Bangalore',
-  phone: '+966 11 234 5678 / +91 98765 43210',
-  email: 'billing@metapharsic.com',
-  website: 'www.metapharsic.com',
-  vatNumber: '310123456700003',
-  gstin: '29ABCDE1234F1Z5',
-  dlNumber20B: 'DL-20B-KA-12345',
-  dlNumber21B: 'DL-21B-KA-67890',
-  fssaiNumber: '11524000000123',
-  regPharmacist: 'R.Ph. Tariq Al-Mansoor (Reg. No: SFDA-88492)',
+  name: '',
+  nameAr: '',
+  legalName: '',
+  legalNameAr: '',
+  facilityType: '',
+  facilityTypeAr: '',
+  address: '',
+  addressAr: '',
+  cityStatePin: '',
+  phone: '',
+  email: '',
+  website: '',
+  vatNumber: '',
+  gstin: '',
+  dlNumber20B: '',
+  dlNumber21B: '',
+  fssaiNumber: '',
+  regPharmacist: '',
 }
 
 function parseNum(val: unknown): number {
@@ -278,6 +282,22 @@ export function ReceiptInvoice({
   const currencyCode = territoryDef.currency.code
   const isArabic = activeLocale === 'ar' || selectedTerritory === 'SA' || selectedTerritory === 'OM' || selectedTerritory === 'QA' || selectedTerritory === 'BH'
 
+  // Phase 4: seller legal details, country pack and e-invoice QR come from the server
+  const [invDoc, setInvDoc] = useState<InvoiceDocument | null>(null)
+  useEffect(() => {
+    if (!sale.id) return
+    let cancelled = false
+    fetch(`/api/sales/${sale.id}/invoice-document`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j: { success?: boolean; data?: InvoiceDocument } | null) => {
+        if (!cancelled && j?.success && j.data) setInvDoc(j.data)
+      })
+      .catch(() => undefined)
+    return () => {
+      cancelled = true
+    }
+  }, [sale.id])
+
   // Pharmacy & Branch Credentials
   const pharmacyName =
     sale.branch?.organization?.name ||
@@ -285,6 +305,7 @@ export function ReceiptInvoice({
     DEFAULT_PHARMACY_CREDENTIALS.name
 
   const legalEntityName =
+    invDoc?.seller.legalName ||
     sale.branch?.organization?.legalName ||
     DEFAULT_PHARMACY_CREDENTIALS.legalName
 
@@ -302,14 +323,17 @@ export function ReceiptInvoice({
     .join(', ') || DEFAULT_PHARMACY_CREDENTIALS.cityStatePin
 
   const gstinOrVat =
+    invDoc?.seller.taxId ||
     sale.branch?.gstin ||
     sale.branch?.organization?.gstin ||
     (selectedTerritory === 'IN' ? DEFAULT_PHARMACY_CREDENTIALS.gstin : DEFAULT_PHARMACY_CREDENTIALS.vatNumber)
 
+  const crNumber = invDoc?.seller.businessRegNo || ''
   const dlNumber =
+    invDoc?.seller.licenceNo ||
     sale.branch?.dlNumber ||
     sale.branch?.organization?.dlNumber ||
-    (selectedTerritory === 'SA' ? 'SFDA-LIC-98442' : `${DEFAULT_PHARMACY_CREDENTIALS.dlNumber20B} / ${DEFAULT_PHARMACY_CREDENTIALS.dlNumber21B}`)
+    ''
 
   const phone =
     sale.branch?.phone ||
@@ -323,28 +347,34 @@ export function ReceiptInvoice({
 
   const fssaiOrLic =
     sale.branch?.fssaiNumber ||
-    (selectedTerritory === 'SA' ? 'SFDA-HEALTH-2026' : DEFAULT_PHARMACY_CREDENTIALS.fssaiNumber)
+    ''
 
   const regPharmacist =
     sale.branch?.regPharmacist || DEFAULT_PHARMACY_CREDENTIALS.regPharmacist
 
-  // Calculate Sovereign Tax Breakdown
-  const sovereignTax = useMemo(() => {
-    const sovereignItems = sale.items.map((it) => ({
-      name: it.productName,
-      quantity: it.quantity,
-      unitPrice: parseNum(it.unitPrice || it.mrp),
-      discountAmount: parseNum(it.discountAmount),
-      discountPercent: parseNum(it.discountPercent),
-      isPrescription: it.isPrescription !== false,
-      isControlled: it.isControlled,
-      hsnCode: it.hsnCode || '3004',
-      category: 'MEDICINE' as const,
-      aasandhaCovered: selectedTerritory === 'MV',
-    }))
-
-    return calculateSovereignInvoiceTax(sovereignItems, selectedTerritory)
-  }, [sale.items, selectedTerritory])
+  // Phase 4: the printed invoice shows exactly what was posted (sale + items), never a recalculation
+  const sovereignTax = useMemo(
+    () =>
+      breakdownFromSavedSale(
+        {
+          items: sale.items.map((it) => ({
+            name: it.productName,
+            quantity: it.quantity,
+            unitPrice: parseNum(it.unitPrice || it.mrp),
+            discountAmount: parseNum(it.discountAmount),
+            taxPercent: parseNum(it.taxPercent),
+            taxAmount: parseNum(it.taxAmount),
+            totalAmount: parseNum(it.totalAmount),
+          })),
+          subtotal: parseNum(sale.subtotal),
+          discountAmount: parseNum(sale.discountAmount),
+          taxAmount: parseNum(sale.taxAmount),
+          totalAmount: parseNum(sale.totalAmount),
+        },
+        selectedTerritory
+      ),
+    [sale.items, sale.subtotal, sale.discountAmount, sale.taxAmount, sale.totalAmount, selectedTerritory]
+  )
 
   // Amounts & Taxes
   const subtotal = sovereignTax.subtotalGross
@@ -375,44 +405,24 @@ export function ReceiptInvoice({
   const doctorName = sale.doctor?.name || sale.doctorName || sale.prescription?.doctorName || null
   const doctorReg = sale.doctor?.regNumber || sale.prescription?.doctorRegNumber || null
 
-  // State for ZATCA TLV & QR Code
-  const [zatcaResult, setZatcaResult] = useState<ZatcaTlvResult | null>(null)
-
+  // E-invoice QR from the server (ZATCA signed / tags 1–5 until onboarded; IRP signed QR)
+  const einv = invDoc?.eInvoice ?? null
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null)
   useEffect(() => {
-    let isCancelled = false
-    async function compileZatca() {
-      try {
-        const payload = {
-          sellerName: pharmacyName,
-          vatRegistrationNumber: gstinOrVat,
-          invoiceTimestamp: sale.saleDate,
-          invoiceTotalWithVat: totalAmount,
-          vatTotal: taxAmount,
-          invoiceNumber: sale.invoiceNumber,
-          items: sovereignTax.lines.map((l) => ({
-            name: l.name,
-            quantity: l.quantity,
-            unitPrice: l.unitPrice,
-            subtotal: l.netAmount,
-            vatRate: l.taxRatePercent,
-            vatAmount: l.taxAmount,
-            isZeroRated: l.isZeroRated,
-            exemptionReason: l.taxExemptionReasonEn,
-          })),
-        }
-        const res = await generateZatcaTlv(payload)
-        if (!isCancelled) {
-          setZatcaResult(res)
-        }
-      } catch (err) {
-        console.error('Failed to generate ZATCA TLV client-side:', err)
-      }
+    let cancelled = false
+    if (!einv?.qrPayload) {
+      setQrDataUrl(null)
+      return
     }
-    compileZatca()
+    QRCode.toDataURL(einv.qrPayload, { errorCorrectionLevel: 'M', margin: 1, width: 256 })
+      .then((url: string) => {
+        if (!cancelled) setQrDataUrl(url)
+      })
+      .catch(() => setQrDataUrl(null))
     return () => {
-      isCancelled = true
+      cancelled = true
     }
-  }, [pharmacyName, gstinOrVat, sale.saleDate, totalAmount, taxAmount, sale.invoiceNumber, sovereignTax])
+  }, [einv?.qrPayload])
 
   const handlePrint = () => {
     window.print()
@@ -559,15 +569,9 @@ export function ReceiptInvoice({
           >
             {pharmacyName}
           </h1>
-          {selectedTerritory !== 'IN' && (
-            <h2 className="text-xs font-bold text-zinc-800 font-arabic tracking-wide mt-0.5" dir="rtl">
-              {DEFAULT_PHARMACY_CREDENTIALS.nameAr}
-            </h2>
-          )}
           <p className="text-[10px] font-semibold text-zinc-700 tracking-wide uppercase">
             {legalEntityName}
           </p>
-          <p className="text-[10px] text-zinc-600">{DEFAULT_PHARMACY_CREDENTIALS.facilityType}</p>
           <p className="text-[10px] text-zinc-700 mt-0.5 font-medium">
             {pharmacyAddress}, {cityStatePin}
           </p>
@@ -580,6 +584,11 @@ export function ReceiptInvoice({
             <span className="bg-zinc-100 px-1.5 py-0.2 rounded border border-zinc-300">
               {territoryDef.tax.vatIdLabelEn}: {gstinOrVat}
             </span>
+            {crNumber && selectedTerritory !== 'IN' && (
+              <span className="bg-zinc-100 px-1.5 py-0.2 rounded border border-zinc-300">
+                {invDoc?.pack.regNoLabelEn ?? 'CR No.'}: {crNumber}
+              </span>
+            )}
             <span className="bg-zinc-100 px-1.5 py-0.2 rounded border border-zinc-300">
               Reg. Lic: {dlNumber}
             </span>
@@ -590,11 +599,11 @@ export function ReceiptInvoice({
 
           <div className="mt-1.5 text-center">
             <span className="inline-block border border-black bg-zinc-900 text-white font-black text-[9px] px-2 py-0.5 uppercase tracking-widest">
-              {sovereignTax.invoiceHeadingEn}
+              {invDoc?.pack.titleEn ?? sovereignTax.invoiceHeadingEn}
             </span>
             {selectedTerritory !== 'IN' && (
               <span className="text-[9px] font-bold text-zinc-800 block mt-0.5 font-arabic" dir="rtl">
-                {sovereignTax.invoiceHeadingAr}
+                {invDoc?.pack.titleAr ?? sovereignTax.invoiceHeadingAr}
               </span>
             )}
             <span className="text-[8.5px] text-zinc-500 block mt-0.5">
@@ -669,7 +678,7 @@ export function ReceiptInvoice({
                 const batchNo =
                   origItem?.batchNumber ||
                   origItem?.itemBatches?.[0]?.batch?.batchNumber ||
-                  'LOT-26A'
+                  '-'
                 const expStr = formatExpDate(
                   origItem?.expiryDate || origItem?.itemBatches?.[0]?.batch?.expiryDate
                 )
@@ -742,7 +751,7 @@ export function ReceiptInvoice({
                   const batchNo =
                     origItem?.batchNumber ||
                     origItem?.itemBatches?.[0]?.batch?.batchNumber ||
-                    'LOT-26A'
+                    '-'
                   const expStr = formatExpDate(
                     origItem?.expiryDate || origItem?.itemBatches?.[0]?.batch?.expiryDate
                   )
@@ -883,46 +892,49 @@ export function ReceiptInvoice({
           )}
         </div>
 
-        {/* ── Sovereign QR Code & Signature Verification ── */}
+        {/* ── E-invoice QR / IRN (Phase 4: only what the authority actually issued or requires) ── */}
         <div className="pt-2 text-[9px] text-zinc-600 space-y-2">
+          {einv && (einv.qrPayload || einv.irn) && (
           <div className="flex items-center justify-between border border-zinc-300 rounded p-2 bg-zinc-50/80">
             <div className="space-y-1 pr-2">
               <div className="flex items-center gap-1 font-bold text-black text-[10px]">
                 <ShieldCheck className="h-4 w-4 text-emerald-600" />
                 <span>
-                  {selectedTerritory === 'SA'
-                    ? 'ZATCA Phase 2 Cryptographic Validation'
-                    : `${territoryDef.tax.taxAuthorityNameEn} QR Seal`}
+                  {einv.provider === 'ZATCA'
+                    ? einv.signed
+                      ? `ZATCA e-invoice${einv.icv ? ` · ICV ${einv.icv}` : ''}`
+                      : 'VAT invoice QR'
+                    : einv.provider === 'IRP'
+                      ? 'GST e-invoice (IRP)'
+                      : 'Invoice QR'}
                 </span>
               </div>
-              <p className="text-[8px] text-zinc-500 leading-tight">
-                {selectedTerritory === 'SA'
-                  ? 'Base64 TLV Encoded (Tags 1–8) • SHA-256 ECDSA Digital Hash Verified'
-                  : 'Sovereign Tax Authority E-Invoice QR Code compliant with local regulations.'}
-              </p>
-              {zatcaResult?.invoiceHashHex && (
-                <div className="font-mono text-[7.5px] text-zinc-600 break-all">
-                  Hash: {zatcaResult.invoiceHashHex.substring(0, 32)}...
-                </div>
+              {einv.irn && (
+                <p className="font-mono text-[7.5px] text-zinc-600 break-all">
+                  IRN: {einv.irn}
+                  {einv.ackNo ? ` · Ack ${einv.ackNo}` : ''}
+                </p>
+              )}
+              {einv.provider === 'ZATCA' && (
+                <p className="text-[8px] text-zinc-500 leading-tight">
+                  {einv.signed ? `Status: ${einv.status.replace(/_/g, ' ')}` : 'Not yet signed: ZATCA unit not onboarded'}
+                </p>
               )}
             </div>
 
-            {zatcaResult?.qrCodeDataUrl ? (
+            {qrDataUrl ? (
               <div className="flex flex-col items-center shrink-0">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={zatcaResult.qrCodeDataUrl}
-                  alt="ZATCA / Sovereign E-Invoice QR Code"
-                  className="w-16 h-16 border border-black p-0.5 bg-white"
-                />
-                <span className="text-[7px] font-mono text-zinc-500 mt-0.5 uppercase">Scan to Verify</span>
+                <img src={qrDataUrl} alt="E-invoice QR code" className="w-16 h-16 border border-black p-0.5 bg-white" />
+                <span className="text-[7px] font-mono text-zinc-500 mt-0.5 uppercase">Scan to verify</span>
               </div>
             ) : (
               <div className="w-16 h-16 border border-dashed border-zinc-400 flex items-center justify-center bg-zinc-100 shrink-0">
-                <QrCode className="h-8 w-8 text-zinc-400 animate-pulse" />
+                <QrCode className="h-8 w-8 text-zinc-400" />
               </div>
             )}
           </div>
+          )}
 
           <div className="font-bold text-zinc-800 uppercase text-[9px]">Terms & Conditions:</div>
           <p className="leading-tight text-[8px]">

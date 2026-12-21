@@ -305,6 +305,7 @@ export class DailyClosingDigestService {
       where: {
         ...branchScope,
         availableQuantity: { lte: 0 },
+        product: { isActive: true },
       },
       include: { product: true },
       take: 4,

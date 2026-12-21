@@ -129,7 +129,7 @@ async function main() {
             where: { OR: [{ name: d.name }, { regNumber: d.regNumber }] }
         });
         if (!doc) {
-            doc = await prisma.doctor.create({ data: d });
+            doc = await prisma.doctor.create({ data: { ...d, organizationId: 'default-org' } });
         }
         doctors.push(doc);
     }
@@ -158,6 +158,7 @@ async function main() {
         if (!cust) {
             cust = await prisma.customer.create({
                 data: {
+                    organizationId: 'default-org',
                     name: p.name,
                     phone: p.phone,
                     email: p.email,
@@ -241,6 +242,7 @@ async function main() {
     if (!supplier) {
         supplier = await prisma.supplier.create({
             data: {
+                organizationId: 'default-org',
                 name: 'MedLife Healthcare Distributors',
                 contactPerson: 'Vikram Patel',
                 phone: '9876500001',

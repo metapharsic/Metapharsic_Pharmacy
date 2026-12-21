@@ -45,7 +45,7 @@ export interface ProductImportSummary {
 
 interface PreparedProduct {
   rowNumber: number
-  productData: Prisma.ProductUncheckedCreateWithoutCreatedByInput
+  productData: Omit<Prisma.ProductUncheckedCreateWithoutCreatedByInput, 'organizationId'>
   categoryIds: string[]
   additionalBarcodes: string[]
 }
@@ -156,7 +156,7 @@ function splitList(cell: string | undefined): string[] {
 
 function buildProductData(
   row: ProductImportRow
-): Prisma.ProductUncheckedCreateWithoutCreatedByInput {
+): Omit<Prisma.ProductUncheckedCreateWithoutCreatedByInput, 'organizationId'> {
   return {
     name: row.name,
     genericName: row.genericName || null,
@@ -197,7 +197,7 @@ function isUniqueConstraintError(err: unknown): boolean {
 export async function importProductsFromCsv(
   file: ProductImportFile,
   userId: string,
-  organizationId?: string | null
+  organizationId: string
 ): Promise<ProductImportSummary> {
   // 1. File-level validation
   const fileError = validateFile(file)
@@ -420,7 +420,7 @@ export async function importProductsFromCsv(
           data: {
             ...row.productData,
             createdById: userId,
-            ...(organizationId ? { organizationId } : {}),
+            organizationId,
           },
         })
         for (const categoryId of row.categoryIds) {

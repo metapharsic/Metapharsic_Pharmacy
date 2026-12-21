@@ -72,7 +72,7 @@ describe('GET /api/products', () => {
   })
 
   it('returns products with pagination', async () => {
-    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1' })
+    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1', organizationId: 'org-1' })
     mockedGetProducts.mockResolvedValueOnce({
       data: [{ id: 'prod-1', name: 'Paracetamol' }],
       pagination: { page: 1, limit: 20, total: 1, pages: 1 },
@@ -85,7 +85,7 @@ describe('GET /api/products', () => {
   })
 
   it('passes search and category filter through', async () => {
-    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1' })
+    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1', organizationId: 'org-1' })
     mockedGetProducts.mockResolvedValueOnce({
       data: [],
       pagination: { page: 1, limit: 20, total: 0, pages: 0 },
@@ -113,7 +113,7 @@ describe('POST /api/products', () => {
   })
 
   it('returns 400 for an invalid payload', async () => {
-    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1' })
+    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1', organizationId: 'org-1' })
     const res = await POST(
       makeReq('http://localhost/api/products', {
         method: 'POST',
@@ -125,7 +125,7 @@ describe('POST /api/products', () => {
   })
 
   it('returns 409 when the SKU is already in use', async () => {
-    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1' })
+    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1', organizationId: 'org-1' })
     mockedCheckSkuExists.mockResolvedValueOnce(true)
     const res = await POST(
       makeReq('http://localhost/api/products', {
@@ -140,7 +140,7 @@ describe('POST /api/products', () => {
   })
 
   it('returns 409 when the primary barcode is already in use', async () => {
-    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1' })
+    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1', organizationId: 'org-1' })
     mockedCheckSkuExists.mockResolvedValueOnce(false)
     mockedCheckBarcodeExists.mockResolvedValueOnce(true)
     const res = await POST(
@@ -154,7 +154,7 @@ describe('POST /api/products', () => {
   })
 
   it('returns 409 when an additional barcode collides with the primary', async () => {
-    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1' })
+    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1', organizationId: 'org-1' })
     mockedCheckSkuExists.mockResolvedValueOnce(false)
     mockedCheckBarcodeExists.mockResolvedValueOnce(false)
     const res = await POST(
@@ -173,7 +173,7 @@ describe('POST /api/products', () => {
   })
 
   it('creates a product and writes an audit log', async () => {
-    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1' })
+    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1', organizationId: 'org-1' })
     mockedCheckSkuExists.mockResolvedValueOnce(false)
     mockedCheckBarcodeExists.mockResolvedValueOnce(false)
     mockedCreateProduct.mockResolvedValueOnce({

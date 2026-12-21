@@ -64,7 +64,7 @@ export interface BatchListItem extends BatchWithProduct {
   shelf?: string | null
   box?: string | null
   supplierName?: string
-  supplierId?: string | null
+  supplierId: string | null
   daysUntilExpiry?: number
   fefoTier?: 'CRITICAL' | 'WARNING' | 'INFO' | 'HEALTHY' | 'EXPIRED'
   isDeadStock?: boolean
@@ -250,12 +250,11 @@ export async function getBatches(params: BatchListParams = {}): Promise<BatchLis
 
   const skip = (page - 1) * limit
 
-  const where: Prisma.BatchWhereInput = {}
-
-  if (organizationId) {
-    where.product = {
-      organizationId,
-    }
+  const where: Prisma.BatchWhereInput = {
+    product: {
+      isActive: true,
+      ...(organizationId ? { organizationId } : {}),
+    },
   }
 
   if (search) {

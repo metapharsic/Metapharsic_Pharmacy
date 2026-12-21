@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client'
 import prisma from '@/lib/db/prisma'
+import { rebuildPurchaseTaxLines } from '@/lib/tax/tax-rule-service'
 import { assertBranchAccess, type AuthUser } from '@/lib/inventory/branch-access'
 
 export interface LowStockCandidate {
@@ -478,6 +479,8 @@ export async function generateLowStockPurchaseOrders(
           },
         },
       })
+
+      await rebuildPurchaseTaxLines(tx, purchase.id)
 
       await tx.auditLog.create({
         data: {

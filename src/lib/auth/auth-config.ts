@@ -8,6 +8,7 @@ import GoogleProvider from 'next-auth/providers/google'
 import prisma from '@/lib/db/prisma'
 import { getPlatformIAMPolicy } from '@/lib/platform/iam-service'
 import { verifyTotp } from '@/lib/auth/totp-service'
+import { consumeSsoTicket, passwordLoginBlocked } from '@/lib/auth/enterprise-sso-service'
 
 const authUserInclude = {
   organization: true,
@@ -192,6 +193,10 @@ export function buildAuthOptions(
           throw new Error('This Chemist Shop subscription has been suspended. Please contact platform support.')
         }
 
+        if (await passwordLoginBlocked(user)) {
+          throw new Error('Your company uses single sign-on. Use "Sign in with company SSO".')
+        }
+
         if (!user.password) {
           throw new Error('Please use the password reset flow to set a password')
         }
@@ -238,6 +243,19 @@ export function buildAuthOptions(
             } catch {}
             throw new Error(`Account locked for ${iamPolicy.lockoutDurationMinutes} minutes due to excessive failed attempts.`)
           }
+
+          // Phase 5 security centre: record every failed password attempt (no password data stored)
+          try {
+            await prisma.auditLog.create({
+              data: {
+                action: 'LOGIN_FAILED',
+                entity: 'User',
+                entityId: user.id,
+                userId: user.id,
+                newData: { attempt: nextCount },
+              },
+            })
+          } catch {}
 
           throw new Error('Invalid email or password')
         }
@@ -296,6 +314,9 @@ export function buildAuthOptions(
         if (user.lockedUntil && user.lockedUntil > new Date() && !user.isSuperAdmin) {
           throw new Error('Account is temporarily locked.')
         }
+        if (await passwordLoginBlocked(user)) {
+          throw new Error('Your company uses single sign-on. Use "Sign in with company SSO".')
+        }
 
         const otpRecord = await prisma.systemSetting.findUnique({
           where: {
@@ -351,6 +372,35 @@ export function buildAuthOptions(
         return buildAuthenticatedUserPayload(user)
       },
     }),
+    // Phase 7: enterprise SSO (OIDC per tenant). The ticket comes from
+    // /api/auth/enterprise/callback after the company's identity provider
+    // verified the user; it works once, for 60 seconds.
+    CredentialsProvider({
+      id: 'enterprise-sso',
+      name: 'enterprise-sso',
+      credentials: {
+        ticket: { label: 'Ticket', type: 'text' },
+      },
+      async authorize(credentials) {
+        const userId = await consumeSsoTicket(credentials?.ticket)
+        if (!userId) {
+          throw new Error('Single sign-on link expired. Please sign in again.')
+        }
+        const user = await prisma.user.findUnique({ where: { id: userId }, include: authUserInclude })
+        if (!user || !user.isActive) {
+          throw new Error('Your account has been deactivated')
+        }
+        const org = user.organization || user.branch?.organization || null
+        if (org && org.status === 'SUSPENDED' && !user.isSuperAdmin) {
+          throw new Error('This Chemist Shop subscription has been suspended.')
+        }
+        await prisma.user.update({
+          where: { id: user.id },
+          data: { failedLoginCount: 0, lockedUntil: null, lastLoginAt: new Date() },
+        })
+        return buildAuthenticatedUserPayload(user)
+      },
+    }),
   ]
 
   if (googleConfig?.clientId && googleConfig?.clientSecret) {
@@ -403,6 +453,9 @@ export function buildAuthOptions(
           }
           if (dbUser.lockedUntil && dbUser.lockedUntil > new Date() && !dbUser.isSuperAdmin) {
             return '/login?error=AccountLocked'
+          }
+          if (await passwordLoginBlocked(dbUser)) {
+            return '/login?error=UseCompanySso'
           }
 
           await prisma.user.update({

@@ -12,7 +12,7 @@ export interface CreateDoctorInput {
   email?: string | null
   commissionPercent?: number
   notes?: string | null
-  organizationId?: string | null
+  organizationId: string
 }
 
 export interface DoctorQueryFilter {
@@ -106,7 +106,7 @@ export async function createDoctor(input: CreateDoctorInput) {
       email: input.email?.trim() || null,
       commissionPercent: input.commissionPercent !== undefined ? input.commissionPercent : 0,
       notes: input.notes?.trim() || null,
-      organizationId: input.organizationId || null,
+      organizationId: input.organizationId,
     },
   })
 

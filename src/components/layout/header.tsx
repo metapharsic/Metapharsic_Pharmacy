@@ -13,6 +13,7 @@ import { useShortcuts } from '@/components/shared/keyboard-shortcuts-provider'
 import { useDatabaseBackup } from '@/components/shared/database-backup-provider'
 import { LanguageToggle } from '@/components/shared/language-toggle'
 import { NotificationPopover } from '@/components/layout/notification-popover'
+import { AppSwitcher } from '@/components/layout/app-switcher'
 import { useI18n } from '@/lib/i18n/i18n-context'
 import type { SupportSessionContext } from '@/lib/auth/support-session'
 import { cn } from '@/lib/utils/cn'
@@ -252,6 +253,9 @@ export function Header({ supportContext }: { supportContext?: SupportSessionCont
         >
           {soundMuted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
         </Button>
+
+        {/* Phase 6: other Metapharsic apps (same login) */}
+        <AppSwitcher />
 
         {/* Live Synchronized Notification Engine */}
         <NotificationPopover />

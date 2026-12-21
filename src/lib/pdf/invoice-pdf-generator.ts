@@ -134,20 +134,22 @@ export interface InvoiceSaleData {
 }
 
 // ─── Default Complete Legal Credentials ──────────────────────
+// Phase 4: no demo fallbacks — a tax invoice must never show another business's
+// GSTIN/VAT no., licence or pharmacist. Missing shop details print blank (fill them in Settings).
 export const DEFAULT_PHARMACY_CREDENTIALS = {
-  name: 'METAPHARSIC PHARMACARE & HEALTHCARE',
-  legalName: 'Metapharsic Healthcare Solutions Pvt. Ltd.',
-  facilityType: 'Licensed Chemist & Retail Hospital Pharmacy',
-  address: '123, Healthcare Complex, Medical Square, Health Nagar',
-  cityStatePin: 'Bangalore, Karnataka - 560001',
-  phone: '+91 98765 43210 / 080-23456789',
-  email: 'billing@metapharsic.com',
-  website: 'www.metapharsic.com',
-  gstin: '29ABCDE1234F1Z5',
-  dlNumber20B: 'DL-20B-KA-12345',
-  dlNumber21B: 'DL-21B-KA-67890',
-  fssaiNumber: '11524000000123',
-  regPharmacist: 'R.Ph. Anita Roy (Reg. No: 129482)',
+  name: '',
+  legalName: '',
+  facilityType: '',
+  address: '',
+  cityStatePin: '',
+  phone: '',
+  email: '',
+  website: '',
+  gstin: '',
+  dlNumber20B: '',
+  dlNumber21B: '',
+  fssaiNumber: '',
+  regPharmacist: '',
 }
 
 export function parseNum(val: unknown): number {
@@ -623,7 +625,7 @@ export function generateInvoicePdfDoc(sale: InvoiceSaleData, options?: InvoicePd
     // 80mm Table — 2-Tier Stacked Layout
     const tableBody: string[][] = items.map((it, idx) => {
       const batchNo =
-        it.batchNumber || it.itemBatches?.[0]?.batch?.batchNumber || 'LOT-26A'
+        it.batchNumber || it.itemBatches?.[0]?.batch?.batchNumber || '-'
       const expStr = formatExpDate(it.expiryDate || it.itemBatches?.[0]?.batch?.expiryDate)
       const hsn = it.hsnCode || '3004'
       const rateVal = parseNum(it.unitPrice || it.mrp)
@@ -910,7 +912,7 @@ export function generateInvoicePdfDoc(sale: InvoiceSaleData, options?: InvoicePd
   // 3. Line Items Table with jspdf-autotable
   const tableData: string[][] = items.map((it, idx) => {
     const batchNo =
-      it.batchNumber || it.itemBatches?.[0]?.batch?.batchNumber || 'LOT-26A'
+      it.batchNumber || it.itemBatches?.[0]?.batch?.batchNumber || '-'
     const expStr = formatExpDate(it.expiryDate || it.itemBatches?.[0]?.batch?.expiryDate)
     const hsn = it.hsnCode || '3004'
     const mrpVal = parseNum(it.mrp || it.unitPrice)

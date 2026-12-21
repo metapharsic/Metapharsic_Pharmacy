@@ -458,6 +458,7 @@ export async function getDeadStockReport(params: {
       where: {
         ...where,
         availableQuantity: { gt: 0 },
+        product: { isActive: true },
       },
       include: {
         product: {

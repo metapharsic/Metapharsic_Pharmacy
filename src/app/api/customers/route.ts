@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { ZodError } from 'zod'
 
 import { requirePermission } from '@/lib/auth/auth-helpers'
+import { requireOrgId } from '@/lib/auth/require-org-id'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { createCustomer, listCustomers } from '@/lib/customers/customer-service'
 import { createCustomerSchema, customerListQuerySchema } from '@/lib/validations/customer'
@@ -43,7 +44,7 @@ export async function POST(req: NextRequest) {
     const user = await requirePermission(PERMISSIONS.CUSTOMERS_CREATE)
     const body: unknown = await req.json()
     const data = createCustomerSchema.parse(body)
-    const customer = await createCustomer({ ...data, organizationId: user.organizationId || undefined } as any)
+    const customer = await createCustomer({ ...data, organizationId: requireOrgId(user) })
     return NextResponse.json({ success: true, data: customer }, { status: 201 })
   } catch (err) {
     if (err instanceof ZodError)

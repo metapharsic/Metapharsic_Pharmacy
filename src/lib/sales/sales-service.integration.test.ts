@@ -5,11 +5,16 @@
 // POS Sales — Real-Postgres integration tests.
 //
 // These run against the dedicated local test container when
-// DATABASE_URL is set (jest.setup.ts defaults it to the `pharma_test`
-// schema on localhost:5435). The suite skips itself when no DB is
+// TEST_DATABASE_URL is set (they TRUNCATE tables, so never point it at
+// a database you want to keep). The suite skips itself when no DB is
 // configured so the unit suite can run offline anywhere.
 // ─────────────────────────────────────────────────────────────
 import prisma from '@/lib/db/prisma'
+import { assertSaleEditable } from '@/lib/einvoice/einvoice-service'
+import { sealSecret } from '@/lib/einvoice/secret-box'
+import { FIRST_PREVIOUS_HASH, parseQr } from '@/lib/einvoice/zatca/ubl'
+import { createSaleReturn } from '@/lib/returns/sale-return-service'
+import { clearTaxRuleCache } from '@/lib/tax/tax-rule-service'
 import {
   createHeldBill,
   createSale,
@@ -22,7 +27,9 @@ import {
   type SaleActor,
 } from '@/lib/sales/sales-service'
 
-const HAS_DB = Boolean(process.env.DATABASE_URL)
+// Destructive: only runs against a dedicated database named by TEST_DATABASE_URL,
+// never the development DATABASE_URL.
+const HAS_DB = Boolean(process.env.TEST_DATABASE_URL)
 
 // ─── Fixture state ────────────────────────────────────────────
 
@@ -131,6 +138,7 @@ async function seedFixtures(): Promise<Fixtures> {
 
   const para = await prisma.product.create({
     data: {
+      organizationId: org1.id,
       name: 'Paracetamol 500mg',
       sku: 'P-001',
       barcode: '89010001',
@@ -144,6 +152,7 @@ async function seedFixtures(): Promise<Fixtures> {
   })
   const aspirin = await prisma.product.create({
     data: {
+      organizationId: org1.id,
       name: 'Aspirin 75mg',
       sku: 'P-002',
       barcode: '89010002',
@@ -157,6 +166,7 @@ async function seedFixtures(): Promise<Fixtures> {
   })
   const antibiotic = await prisma.product.create({
     data: {
+      organizationId: org1.id,
       name: 'Amoxiclav 625',
       sku: 'P-003',
       barcode: '89010003',
@@ -172,6 +182,7 @@ async function seedFixtures(): Promise<Fixtures> {
   })
   const inactive = await prisma.product.create({
     data: {
+      organizationId: org1.id,
       name: 'Discontinued Syrup',
       sku: 'P-004',
       mrp: 50,
@@ -902,7 +913,10 @@ describeDb('POS sales integration (real Postgres)', () => {
 
   it('lists and reads sale history with branch scoping and search', async () => {
     const sale = await createSale(saleCommand(fx), fx.actor)
-    const customer = await prisma.customer.create({ data: { name: 'Known Customer' } })
+    const branchOrg = await prisma.branch.findUniqueOrThrow({ where: { id: fx.branchA }, select: { organizationId: true } })
+    const customer = await prisma.customer.create({
+      data: { name: 'Known Customer', organizationId: branchOrg.organizationId },
+    })
     await prisma.sale.update({ where: { id: sale.id }, data: { customerId: customer.id } })
 
     const list = await listSales({ page: 1, limit: 10, branchId: fx.branchA }, null)
@@ -971,4 +985,200 @@ describeDb('POS sales integration (real Postgres)', () => {
     const rows = await listSales({}, fx.branchA)
     expect(Array.isArray(rows.data)).toBe(true)
   })
+
+  // ─── Phase 2: tax engine (roadmap App. A — India intra/inter-state) ───
+  describe('Phase 2 tax engine', () => {
+    async function setupIndiaEntity(stateCode: string) {
+      await prisma.country.upsert({
+        where: { code: 'IN' },
+        update: {},
+        create: { code: 'IN', name: 'India', currency: 'INR', currencyDecimals: 2, timezone: 'Asia/Kolkata', taxRegime: 'GST' },
+      })
+      await prisma.taxRule.upsert({
+        where: { countryCode_taxCategory_version: { countryCode: 'IN', taxCategory: 'GST_12', version: 1 } },
+        update: {},
+        create: {
+          countryCode: 'IN', regime: 'GST', taxCategory: 'GST_12', rate: 12, version: 1,
+          components: { intra: [{ code: 'CGST', rate: 6 }, { code: 'SGST', rate: 6 }], inter: [{ code: 'IGST', rate: 12 }] },
+          effectiveFrom: new Date('2017-07-01T00:00:00Z'), source: 'test',
+        },
+      })
+      clearTaxRuleCache()
+      const branch = await prisma.branch.findUniqueOrThrow({ where: { id: fx.branchA } })
+      const le = await prisma.legalEntity.create({
+        data: { organizationId: branch.organizationId, countryCode: 'IN', legalName: 'Org One Pvt Ltd', stateCode, currency: 'INR' },
+      })
+      await prisma.branch.update({ where: { id: fx.branchA }, data: { legalEntityId: le.id } })
+      return { le, organizationId: branch.organizationId }
+    }
+
+    afterEach(async () => {
+      await prisma.$executeRawUnsafe('DELETE FROM transaction_tax_lines')
+    })
+
+    it('intra-state sale: CGST + SGST lines stamped with the rule, currency and legal entity', async () => {
+      const { le } = await setupIndiaEntity('36')
+      const sale = await createSale(saleCommand(fx), fx.actor)
+      const lines = await prisma.transactionTaxLine.findMany({ where: { txnType: 'SALE', txnId: sale.id }, orderBy: { component: 'asc' } })
+      expect(lines.map((l) => [l.component, Number(l.rate), Number(l.amount)])).toEqual([
+        ['CGST', 6, 6],
+        ['SGST', 6, 6],
+      ])
+      expect(lines.every((l) => l.taxRuleId && l.currency === 'INR' && l.legalEntityId === le.id)).toBe(true)
+      expect(lines.reduce((a, l) => a + Number(l.amount), 0)).toBe(Number(sale.taxAmount))
+      const row = await prisma.sale.findUniqueOrThrow({ where: { id: sale.id } })
+      expect(row.currency).toBe('INR')
+      expect(row.legalEntityId).toBe(le.id)
+    })
+
+    it('inter-state customer (GSTIN of another state): IGST, place of supply recorded', async () => {
+      const { organizationId } = await setupIndiaEntity('36')
+      const customer = await prisma.customer.create({
+        data: { name: 'Mumbai Hospital', gstin: '27AAPFU0939F1ZV', organizationId },
+      })
+      const sale = await createSale(saleCommand(fx, { customerId: customer.id }), fx.actor)
+      expect(Number(sale.igstAmount)).toBe(12)
+      expect(Number(sale.cgstAmount)).toBe(0)
+      const row = await prisma.sale.findUniqueOrThrow({ where: { id: sale.id } })
+      expect(row.placeOfSupply).toBe('27')
+      const lines = await prisma.transactionTaxLine.findMany({ where: { txnId: sale.id } })
+      expect(lines.map((l) => [l.component, Number(l.amount)])).toEqual([['IGST', 12]])
+    })
+
+    it('sale return reverses the charged tax as negative lines', async () => {
+      await setupIndiaEntity('36')
+      const sale = await createSale(saleCommand(fx), fx.actor)
+      const ret = await createSaleReturn(
+        { saleId: sale.id, reason: 'Wrong item', refundMethod: 'CASH', items: [{ saleItemId: sale.items[0].id, quantity: 1 }] },
+        fx.actor
+      )
+      const lines = await prisma.transactionTaxLine.findMany({ where: { txnType: 'SALE_RETURN', txnId: ret.id } })
+      expect(lines.map((l) => Number(l.amount)).sort()).toEqual([-6, -6])
+      const net = await prisma.transactionTaxLine.aggregate({ _sum: { amount: true } })
+      expect(Number(net._sum.amount)).toBe(0)
+    })
+  })
+  // ─── Phase 4: 3-decimal money + e-invoice per country ───
+  describe('Phase 4 country launch', () => {
+    const TEST_KEY = `-----BEGIN PRIVATE KEY-----
+MIGEAgEAMBAGByqGSM49AgEGBSuBBAAKBG0wawIBAQQg6FxaSJdTpDsVl5sBPK8k
+ycnmokBhRnYzW9f4AYYE6UyhRANCAARh4wPjdEKm2snTfe/TM1K1xKBvd6jrdi4p
+nW9Qf2eCYtRPYOAuSvsUZjh0eAGom8zIxbGnObe2McsK32RJdEBn
+-----END PRIVATE KEY-----`
+    const TOKEN = Buffer.from('MIIBrzCCAVagAwIBAgIUPxtKhTK/VxGcvzUs2A2kLeG9I3owCgYIKoZIzj0EAwIwLjEQMA4GA1UEAwwHVFNULUVHUzENMAsGA1UECgwEVGVzdDELMAkGA1UEBhMCU0EwIBcNMjYxMjIxMTMyODM0WhgPMjEyNjExMjcxMzI4MzRaMC4xEDAOBgNVBAMMB1RTVC1FR1MxDTALBgNVBAoMBFRlc3QxCzAJBgNVBAYTAlNBMFYwEAYHKoZIzj0CAQYFK4EEAAoDQgAEYeMD43RCptrJ033v0zNStcSgb3eo63YuKZ1vUH9ngmLUT2DgLkr7FGY4dHgBqJvMyMWxpzm3tjHLCt9kSXRAZ6NTMFEwHQYDVR0OBBYEFHUEKX5lM+THyASbKwIToZFbIeyxMB8GA1UdIwQYMBaAFHUEKX5lM+THyASbKwIToZFbIeyxMA8GA1UdEwEB/wQFMAMBAf8wCgYIKoZIzj0EAwIDRwAwRAIgUcI7D/0gXNkxuIy2jujdKW65gJJSS7Pk6Bch9EGtvDkCIAGVDppPSlPGozkMf3mTHYKfvGpQH6l59GT0FiEdu17N').toString('base64')
+    let fetchSpy: jest.SpyInstance
+
+    async function setupGccEntity(code: 'OM' | 'SA') {
+      const meta = code === 'OM' ? { name: 'Oman', currency: 'OMR', dp: 3, tz: 'Asia/Muscat', rate: 5 } : { name: 'Saudi Arabia', currency: 'SAR', dp: 2, tz: 'Asia/Riyadh', rate: 15 }
+      await prisma.country.upsert({
+        where: { code },
+        update: { currencyDecimals: meta.dp },
+        create: { code, name: meta.name, currency: meta.currency, currencyDecimals: meta.dp, timezone: meta.tz, taxRegime: 'VAT' },
+      })
+      for (const [cat, rate] of [['VAT_STANDARD', meta.rate], ['VAT_ZERO', 0]] as const) {
+        await prisma.taxRule.upsert({
+          where: { countryCode_taxCategory_version: { countryCode: code, taxCategory: cat, version: 9 } },
+          update: {},
+          create: {
+            countryCode: code, regime: 'VAT', taxCategory: cat, rate, version: 9,
+            components: { intra: [{ code: 'VAT', rate }], inter: [{ code: 'VAT', rate }] },
+            effectiveFrom: new Date('2021-01-01T00:00:00Z'), source: 'test',
+          },
+        })
+      }
+      clearTaxRuleCache()
+      const branch = await prisma.branch.findUniqueOrThrow({ where: { id: fx.branchA } })
+      const le = await prisma.legalEntity.create({
+        data: {
+          organizationId: branch.organizationId, countryCode: code, legalName: `Org One ${code} LLC`, currency: meta.currency,
+          taxId: code === 'SA' ? '300000000000003' : 'OM1100012345', businessRegNo: '1010123456',
+        },
+      })
+      await prisma.branch.update({ where: { id: fx.branchA }, data: { legalEntityId: le.id } })
+      return le
+    }
+
+    beforeEach(() => {
+      process.env.EINVOICE_SECRET_KEY = 'b'.repeat(64)
+      fetchSpy = jest.spyOn(global, 'fetch').mockRejectedValue(new Error('offline in tests'))
+    })
+
+    afterEach(async () => {
+      fetchSpy.mockRestore()
+      await prisma.$executeRawUnsafe('DELETE FROM einvoice_documents')
+      await prisma.$executeRawUnsafe('DELETE FROM einvoice_configs')
+      await prisma.$executeRawUnsafe('DELETE FROM transaction_tax_lines')
+    })
+
+    it('Oman sale keeps 3 decimals (baisa), no whole-unit round-off, no e-invoice mandate', async () => {
+      await setupGccEntity('OM')
+      await prisma.product.update({ where: { id: fx.para }, data: { mrp: 1.234 } })
+      try {
+        const sale = await createSale(saleCommand(fx, { payments: [{ method: 'CASH', amount: 1.296 }] }), fx.actor)
+        const row = await prisma.sale.findUniqueOrThrow({ where: { id: sale.id } })
+        expect(row.currency).toBe('OMR')
+        expect(Number(row.taxAmount)).toBe(0.062)
+        expect(Number(row.totalAmount)).toBe(1.296)
+        expect(Number(row.roundOff)).toBe(0)
+        const doc = await prisma.eInvoiceDocument.findFirstOrThrow({ where: { saleId: sale.id } })
+        expect(doc.status).toBe('NOT_REQUIRED')
+      } finally {
+        await prisma.product.update({ where: { id: fx.para }, data: { mrp: 100 } })
+      }
+    })
+
+    it('Saudi sale before ZATCA onboarding: NOT_CONFIGURED with a basic QR (tags 1–5)', async () => {
+      await setupGccEntity('SA')
+      const sale = await createSale(saleCommand(fx, { payments: [{ method: 'CASH', amount: 115 }] }), fx.actor)
+      const doc = await prisma.eInvoiceDocument.findFirstOrThrow({ where: { saleId: sale.id } })
+      expect(doc.status).toBe('NOT_CONFIGURED')
+      expect(Object.keys(parseQr(doc.qrPayload!)).map(Number)).toEqual([1, 2, 3, 4, 5])
+      await expect(assertSaleEditable(sale.id)).resolves.toBeUndefined()
+    })
+
+    it('Saudi sale after onboarding: signed XML, ICV + previous-hash chain, sale locked', async () => {
+      const le = await setupGccEntity('SA')
+      await prisma.eInvoiceConfig.create({
+        data: {
+          organizationId: le.organizationId, legalEntityId: le.id, provider: 'ZATCA', environment: 'SANDBOX', enabled: true,
+          status: 'ONBOARDED', egsSerial: '1-Test|2-POS|3-1', privateKeyEnc: sealSecret(TEST_KEY),
+          productionToken: TOKEN, productionSecretEnc: sealSecret('secret'), icv: 0,
+        },
+      })
+      const s1 = await createSale(saleCommand(fx, { payments: [{ method: 'CASH', amount: 115 }] }), fx.actor)
+      const s2 = await createSale(saleCommand(fx, { payments: [{ method: 'CASH', amount: 115 }] }), fx.actor)
+      const d1 = await prisma.eInvoiceDocument.findFirstOrThrow({ where: { saleId: s1.id } })
+      const d2 = await prisma.eInvoiceDocument.findFirstOrThrow({ where: { saleId: s2.id } })
+      expect(d1.icv).toBe(1)
+      expect(d1.previousHash).toBe(FIRST_PREVIOUS_HASH)
+      expect(d2.icv).toBe(2)
+      expect(d2.previousHash).toBe(d1.invoiceHash)
+      expect(d1.payload).toContain('<ds:SignatureValue>')
+      expect(Object.keys(parseQr(d1.qrPayload!)).length).toBe(9)
+      // Authority unreachable here: stays queued as FAILED for the retry job.
+      expect(d1.status).toBe('FAILED')
+      expect(d1.lastError).toMatch(/offline/)
+      await expect(assertSaleEditable(s1.id)).rejects.toThrow()
+      const cfg = await prisma.eInvoiceConfig.findUniqueOrThrow({ where: { legalEntityId: le.id } })
+      expect(cfg.icv).toBe(2)
+      expect(cfg.lastInvoiceHash).toBe(d2.invoiceHash)
+    })
+
+    it('India sale without IRP set up: NOT_REQUIRED', async () => {
+      await prisma.country.upsert({
+        where: { code: 'IN' },
+        update: {},
+        create: { code: 'IN', name: 'India', currency: 'INR', currencyDecimals: 2, timezone: 'Asia/Kolkata', taxRegime: 'GST' },
+      })
+      const branch = await prisma.branch.findUniqueOrThrow({ where: { id: fx.branchA } })
+      const le = await prisma.legalEntity.create({
+        data: { organizationId: branch.organizationId, countryCode: 'IN', legalName: 'Org One Pvt Ltd', stateCode: '36', currency: 'INR' },
+      })
+      await prisma.branch.update({ where: { id: fx.branchA }, data: { legalEntityId: le.id } })
+      const sale = await createSale(saleCommand(fx), fx.actor)
+      const doc = await prisma.eInvoiceDocument.findFirstOrThrow({ where: { saleId: sale.id } })
+      expect(doc.status).toBe('NOT_REQUIRED')
+    })
+  })
 })
+

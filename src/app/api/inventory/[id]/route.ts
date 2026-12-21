@@ -1,4 +1,5 @@
 import type { NextRequest } from 'next/server'
+import { revalidatePath } from 'next/cache'
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 
@@ -253,7 +254,9 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
       ? user.roles.map((r) => String(r).toUpperCase())
       : [String((user as any).role || '').toUpperCase()]
 
-    const isAdmin = roles.some((r) => ['ADMIN', 'SUPER_ADMIN', 'OWNER'].includes(r))
+    const isAdmin =
+      Boolean(user.isSuperAdmin) ||
+      roles.some((r) => ['ADMIN', 'SUPER_ADMIN', 'OWNER'].includes(r))
     if (!isAdmin) {
       return NextResponse.json(
         {
@@ -267,10 +270,15 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
       )
     }
 
-    // 2. Locate target inventory row and product
+    // 2. Locate target inventory row and product (tenant-scoped unless SuperAdmin)
+    const orgScope = user.isSuperAdmin
+      ? {}
+      : { branch: { organizationId: user.organizationId || '__NO_ACCESS__' } }
+
     const existing = await prisma.inventory.findFirst({
       where: {
         OR: [{ id: params.id }, { productId: params.id }],
+        ...orgScope,
       },
       include: {
         product: true,
@@ -314,16 +322,16 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
         data: { isActive: false, rackId: null },
       })
 
-      // Zero inventory available stock
-      await tx.inventory.update({
-        where: { id: existing.id },
-        data: { availableQuantity: 0, totalQuantity: 0 },
+      // Zero inventory available/total/reserved stock for this product
+      await tx.inventory.updateMany({
+        where: { productId: existing.productId },
+        data: { availableQuantity: 0, totalQuantity: 0, reservedQuantity: 0 },
       })
 
       // Mark all batches EXHAUSTED
       await tx.batch.updateMany({
-        where: { productId: existing.productId, branchId: existing.branchId },
-        data: { status: 'EXHAUSTED', quantity: 0 },
+        where: { productId: existing.productId },
+        data: { status: 'EXHAUSTED', quantity: 0, reservedQuantity: 0 },
       })
 
       // Log movement
@@ -358,6 +366,12 @@ export async function DELETE(req: NextRequest, { params }: RouteParams) {
         },
       })
     })
+
+    revalidatePath('/')
+    revalidatePath('/inventory')
+    revalidatePath('/products')
+    revalidatePath('/batches')
+    revalidatePath('/reports')
 
     return NextResponse.json({
       success: true,

@@ -38,6 +38,16 @@ import {
 } from '@/lib/batches/fefo'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import prisma from '@/lib/db/prisma'
+import { decimalsForCurrency, indiaStateCode, isInterState, legacyGstRates, resolveLineTax } from '@/lib/tax/tax-engine'
+import {
+  loadTaxRules,
+  rebuildSaleTaxLines,
+  recordTransactionTaxLines,
+  resolveSellerContext,
+  type TaxLineInput,
+} from '@/lib/tax/tax-rule-service'
+import { setTenantDbContext } from '@/lib/db/tenant-db-context'
+import { assertSaleEditable, queueSaleEInvoice } from '@/lib/einvoice/einvoice-service'
 import { postGstTransactionForSale } from '@/lib/finance/gst-service'
 import { assertBranchAccess } from '@/lib/inventory/branch-access'
 import {
@@ -46,6 +56,7 @@ import {
   computeSaleProfit,
   computeSaleTotals,
   round2,
+  roundTo,
   type ItemPricingRow,
 } from '@/lib/sales/pricing'
 import { getPosSettings } from '@/lib/settings/settings-service'
@@ -328,7 +339,7 @@ interface InventoryMovementInput {
  * record the credit agreement, not money in hand).
  */
 export function cashReceived(payments: CreateSalePaymentInput[]): number {
-  return round2(payments.filter((p) => p.method !== 'CREDIT').reduce((s, p) => s + p.amount, 0))
+  return roundTo(payments.filter((p) => p.method !== 'CREDIT').reduce((s, p) => s + p.amount, 0), 3)
 }
 
 export function derivePaymentStatus(
@@ -892,14 +903,16 @@ async function runWithRetry<T>(fn: () => Promise<T>, attempts = 5): Promise<T> {
 
 async function resolveProduct(
   tx: Prisma.TransactionClient,
-  line: CreateSaleItemInput
+  line: CreateSaleItemInput,
+  organizationId: string
 ): Promise<SaleProduct | null> {
+  // Tenant isolation: a barcode/SKU/id only resolves inside the selling branch's organization
   const where =
     line.productId !== undefined
-      ? { id: line.productId }
+      ? { id: line.productId, organizationId }
       : line.barcode !== undefined
-        ? { barcode: line.barcode }
-        : { sku: line.sku }
+        ? { barcode: line.barcode, organizationId }
+        : { sku: line.sku, organizationId }
 
   let product = tx.product.findFirst
     ? await tx.product.findFirst({ where, select: saleProductSelect })
@@ -910,8 +923,8 @@ async function resolveProduct(
       select: { productId: true },
     })
     if (barcodeRow) {
-      product = await tx.product.findUnique({
-        where: { id: barcodeRow.productId },
+      product = await tx.product.findFirst({
+        where: { id: barcodeRow.productId, organizationId },
         select: saleProductSelect,
       })
     }
@@ -1021,19 +1034,20 @@ export async function createSale(
 
   const received = cashReceived(command.payments)
 
-  return runWithRetry(() =>
+  const created = await runWithRetry(() =>
     prisma.$transaction(
       async (tx) => {
         const branch = await tx.branch.findUnique({
           where: { id: command.branchId },
-          select: { id: true, code: true, invoicePrefix: true, invoiceCounter: true },
+          select: { id: true, code: true, invoicePrefix: true, invoiceCounter: true, organizationId: true },
         })
         if (!branch) throw new Error('Not Found: branch')
+        await setTenantDbContext(tx, branch.organizationId)
 
         // ─── Resolve products + prescription gate ────────────────
         const resolved: { product: SaleProduct; input: CreateSaleItemInput }[] = []
         for (const line of command.items) {
-          const product = await resolveProduct(tx, line)
+          const product = await resolveProduct(tx, line, branch.organizationId)
           if (!product) throw new Error('Not Found: product')
           if (!product.isActive) throw new Error(`Product is inactive: ${product.name}`)
           const needsPrescription = product.isPrescriptionRequired || product.drugSchedule === 'X'
@@ -1096,12 +1110,14 @@ export async function createSale(
         // ─── Customer (existing or minimal POS capture for credit) ─
         let customerId: string | null = command.customerId ?? null
         let customerPriceLevel: string | null = null
+        let buyerStateCode: string | null = null
         if (customerId) {
-          const customer = await tx.customer.findUnique({
-            where: { id: customerId },
-            select: { id: true, name: true, notes: true, isActive: true },
+          const customer = await tx.customer.findFirst({
+            where: { id: customerId, organizationId: branch.organizationId },
+            select: { id: true, name: true, notes: true, isActive: true, state: true, gstin: true },
           })
           if (!customer) throw new Error('Not Found: customer')
+          buyerStateCode = indiaStateCode(customer.state, customer.gstin)
           if (!customer.isActive) throw new Error('Customer is inactive')
           if (customer.notes?.toLowerCase().includes('stockist')) {
             customerPriceLevel = 'Stockist'
@@ -1114,10 +1130,22 @@ export async function createSale(
           }
         } else if (command.customer) {
           const created = await tx.customer.create({
-            data: { name: command.customer.name, phone: command.customer.phone ?? null },
+            data: {
+              name: command.customer.name,
+              phone: command.customer.phone ?? null,
+              organizationId: branch.organizationId,
+            },
           })
           customerId = created.id
         }
+
+        // ─── Tax engine (Phase 2): seller country/state, rules valid today ─
+        const taxCtx = await resolveSellerContext(tx, branch.id)
+        const taxRules = taxCtx ? await loadTaxRules(tx, taxCtx.countryCode) : []
+        const moneyDecimals = taxCtx?.currencyDecimals ?? 2
+        const interState =
+          taxCtx?.regime === 'GST' ? isInterState(taxCtx.stateCode, buyerStateCode) : false
+        const taxLineInputs: TaxLineInput[] = []
 
         // ─── Per line: price, allocate stock, deduct with CAS ────
         const pricingLines: ItemPricingRow[] = []
@@ -1272,7 +1300,7 @@ export async function createSale(
           let effectiveMrp = Number(product.mrp)
           let lineName = product.name
           if (isTablet && tabs > 1) {
-            effectiveMrp = round2(effectiveMrp / tabs)
+            effectiveMrp = roundTo(effectiveMrp / tabs, moneyDecimals)
             lineName = `${product.name} (${quantity} Tab${quantity > 1 ? 's' : ''})`
           }
 
@@ -1280,14 +1308,40 @@ export async function createSale(
           let customUnitPrice: number | undefined = undefined
           if (customerPriceLevel === 'Retailer' && product.ptr) {
             customUnitPrice =
-              isTablet && tabs > 1 ? round2(Number(product.ptr) / tabs) : Number(product.ptr)
+              isTablet && tabs > 1 ? roundTo(Number(product.ptr) / tabs, moneyDecimals) : Number(product.ptr)
           } else if (customerPriceLevel === 'Stockist' && product.costPrice) {
             customUnitPrice =
               isTablet && tabs > 1
-                ? round2(Number(product.costPrice) / tabs)
+                ? roundTo(Number(product.costPrice) / tabs, moneyDecimals)
                 : Number(product.costPrice)
           } else if (isTablet && tabs > 1) {
-            customUnitPrice = input.customUnitPrice ? round2(input.customUnitPrice) : effectiveMrp
+            customUnitPrice = input.customUnitPrice ? roundTo(input.customUnitPrice, moneyDecimals) : effectiveMrp
+          }
+
+          const lineTax = resolveLineTax({
+            rules: taxRules,
+            countryCode: taxCtx?.countryCode ?? 'IN',
+            date: nowTime,
+            product: { gstRate: Number(product.gstRate), isGstExempt: product.isGstExempt },
+            interState,
+          })
+          // No rule + intra-state India = the product's own CGST/SGST split (legacy behaviour).
+          const useProductSplit =
+            !lineTax.ruleId && !lineTax.interState && (taxCtx?.regime ?? 'GST') === 'GST'
+          const rates = useProductSplit
+            ? {
+                cgstRate: product.isGstExempt ? 0 : Number(product.cgstRate),
+                sgstRate: product.isGstExempt ? 0 : Number(product.sgstRate),
+                igstRate: 0,
+                vatRate: 0,
+              }
+            : legacyGstRates(lineTax.components)
+          if (useProductSplit) {
+            lineTax.components = [
+              { code: 'CGST' as const, rate: rates.cgstRate },
+              { code: 'SGST' as const, rate: rates.sgstRate },
+            ].filter((c) => c.rate > 0)
+            lineTax.taxPercent = rates.cgstRate + rates.sgstRate
           }
 
           const pricing = computeItemPricing({
@@ -1295,14 +1349,22 @@ export async function createSale(
             mrp: effectiveMrp,
             customUnitPrice,
             gstRate: Number(product.gstRate),
-            cgstRate: Number(product.cgstRate),
-            sgstRate: Number(product.sgstRate),
-            igstRate: 0,
+            cgstRate: rates.cgstRate,
+            sgstRate: rates.sgstRate,
+            igstRate: rates.igstRate,
+            vatRate: rates.vatRate,
             isGstExempt: product.isGstExempt,
             discountPercent: input.discountPercent ?? 0,
             taxInclusive: settings.taxInclusive,
+            decimals: moneyDecimals,
           })
           pricingLines.push(pricing)
+          taxLineInputs.push({
+            lineNo: pricingLines.length,
+            productId: product.id,
+            taxableAmount: pricing.taxableAmount,
+            tax: lineTax,
+          })
 
           saleItemInputs.push({
             product: { connect: { id: product.id } },
@@ -1324,9 +1386,11 @@ export async function createSale(
           })
         }
 
+        // Phase 4: round-off to a whole unit is Indian retail practice only (never for OMR/BHD/SAR).
         const totals = computeSaleTotals(pricingLines, {
           taxInclusive: settings.taxInclusive,
-          roundOffTotal: settings.roundOffTotal,
+          roundOffTotal: settings.roundOffTotal && (taxCtx?.countryCode ?? 'IN') === 'IN',
+          decimals: moneyDecimals,
         })
 
         // ─── Invoice number: atomic per-branch counter ───────────
@@ -1341,12 +1405,12 @@ export async function createSale(
         }
 
         const paymentStatus = derivePaymentStatus(command.payments, totals.totalAmount)
-        const balanceDue = round2(Math.max(0, totals.totalAmount - received))
+        const balanceDue = roundTo(Math.max(0, totals.totalAmount - received), moneyDecimals)
 
         // Doctor Commission Calculation
         const doctorCommPercent = command.doctorCommissionPercent ?? 0
         const doctorCommAmount =
-          doctorCommPercent > 0 ? round2((totals.totalAmount * doctorCommPercent) / 100) : 0
+          doctorCommPercent > 0 ? roundTo((totals.totalAmount * doctorCommPercent) / 100, moneyDecimals) : 0
 
         const sale = await tx.sale.create({
           data: {
@@ -1369,6 +1433,9 @@ export async function createSale(
             paymentStatus,
             notes: command.notes ?? null,
             createdById: actor.id,
+            currency: taxCtx?.currency ?? null,
+            legalEntityId: taxCtx?.legalEntityId ?? null,
+            placeOfSupply: interState ? buyerStateCode : null,
             items: { create: saleItemInputs },
             payments: {
               create: command.payments.map((p) => ({
@@ -1421,6 +1488,16 @@ export async function createSale(
 
         await postGstTransactionForSale(sale.id, tx)
 
+        // Tax actually charged, with the rule used (history never changes).
+        if (taxCtx) {
+          await recordTransactionTaxLines(
+            tx,
+            taxCtx,
+            { type: 'SALE', id: sale.id, date: sale.saleDate ?? nowTime },
+            taxLineInputs
+          )
+        }
+
         for (const m of movements) {
           await tx.inventoryMovement.create({
             data: {
@@ -1458,6 +1535,9 @@ export async function createSale(
       { isolationLevel: 'Serializable', maxWait: 5000, timeout: 15000 }
     )
   )
+  // Phase 4: e-invoice (ZATCA sign + report / IRP) after commit; never blocks the sale
+  await queueSaleEInvoice(created.id)
+  return created
 }
 
 export async function cancelSale(saleId: string, reason: string, actor: SaleActor): Promise<void> {
@@ -1470,6 +1550,7 @@ export async function cancelSale(saleId: string, reason: string, actor: SaleActo
   if (!isAuthorized) {
     throw new Error('Forbidden: requires permission sales:void or Admin role to cancel sales')
   }
+  await assertSaleEditable(saleId)
 
   await runWithRetry(() =>
     prisma.$transaction(
@@ -1689,8 +1770,9 @@ export async function editSale(input: EditSaleInput, actor: SaleActor): Promise<
   }
 
   const reason = input.reason?.trim() || 'Billing quantity mistake corrected by Admin'
+  await assertSaleEditable(input.saleId)
 
-  return runWithRetry(() =>
+  const edited = await runWithRetry(() =>
     prisma.$transaction(
       async (tx) => {
         const sale = await tx.sale.findUnique({
@@ -1859,17 +1941,32 @@ export async function editSale(input: EditSaleInput, actor: SaleActor): Promise<
                 ? itemInput.discountPercent
                 : Number(item.discountPercent)
             const product = item.product
+            // Keep the tax actually charged on this invoice line (Phase 2 tax engine:
+            // CGST/SGST, IGST or VAT), not the product's current rates.
+            const charged = item as unknown as {
+              taxPercent?: unknown
+              cgstPercent?: unknown
+              sgstPercent?: unknown
+              igstPercent?: unknown
+            }
+            const hasCharged = charged.taxPercent !== undefined && charged.taxPercent !== null
+            const cg = hasCharged ? Number(charged.cgstPercent ?? 0) : Number(product.cgstRate)
+            const sg = hasCharged ? Number(charged.sgstPercent ?? 0) : Number(product.sgstRate)
+            const ig = hasCharged ? Number(charged.igstPercent ?? 0) : Number(product.igstRate)
+            const vat = hasCharged ? Math.max(0, round2(Number(charged.taxPercent) - cg - sg - ig)) : 0
 
             const pricing = computeItemPricing({
               mrp: Number(item.unitPrice),
               quantity: newQty,
               discountPercent: discPercent,
               gstRate: Number(product.gstRate),
-              cgstRate: Number(product.cgstRate),
-              sgstRate: Number(product.sgstRate),
-              igstRate: Number(product.igstRate),
+              cgstRate: cg,
+              sgstRate: sg,
+              igstRate: ig,
+              vatRate: vat,
               isGstExempt: product.isGstExempt,
               taxInclusive: false,
+              decimals: decimalsForCurrency((sale as { currency?: string | null }).currency),
             })
 
             await tx.saleItem.update({
@@ -1902,10 +1999,12 @@ export async function editSale(input: EditSaleInput, actor: SaleActor): Promise<
         }
 
         // Recalculate totals
+        const rowDec = decimalsForCurrency((sale as { currency?: string | null }).currency)
+        const rd = (n: number) => roundTo(n, rowDec)
         const pricingRows: ItemPricingRow[] = remainingItems.map((it) => {
-          const gross = round2(Number(it.unitPrice) * it.quantity)
-          const disc = round2(Number(it.discountAmount))
-          const taxable = round2(gross - disc)
+          const gross = rd(Number(it.unitPrice) * it.quantity)
+          const disc = rd(Number(it.discountAmount))
+          const taxable = rd(gross - disc)
           return {
             quantity: it.quantity,
             unitPrice: Number(it.unitPrice),
@@ -1917,28 +2016,41 @@ export async function editSale(input: EditSaleInput, actor: SaleActor): Promise<
             cgstPercent: Number(it.cgstPercent),
             sgstPercent: Number(it.sgstPercent),
             igstPercent: Number(it.igstPercent),
+            // VAT (GCC) = charged tax not carried in the GST columns
+            vatPercent: Math.max(
+              0,
+              round2(Number(it.taxPercent) - Number(it.cgstPercent) - Number(it.sgstPercent) - Number(it.igstPercent))
+            ),
             taxableAmount: taxable,
-            cgstAmount: round2((taxable * Number(it.cgstPercent)) / 100),
-            sgstAmount: round2((taxable * Number(it.sgstPercent)) / 100),
-            igstAmount: round2((taxable * Number(it.igstPercent)) / 100),
+            cgstAmount: rd((taxable * Number(it.cgstPercent)) / 100),
+            sgstAmount: rd((taxable * Number(it.sgstPercent)) / 100),
+            igstAmount: rd((taxable * Number(it.igstPercent)) / 100),
+            vatAmount: rd(
+              (taxable *
+                Math.max(0, Number(it.taxPercent) - Number(it.cgstPercent) - Number(it.sgstPercent) - Number(it.igstPercent))) /
+                100
+            ),
             taxAmount: Number(it.taxAmount),
             totalAmount: Number(it.totalAmount),
           }
         })
 
+        const editCurrency = (sale as { currency?: string | null }).currency
         const newTotals = computeSaleTotals(pricingRows, {
           taxInclusive: false,
-          roundOffTotal: true,
+          // Phase 4: whole-unit round-off only for INR invoices
+          roundOffTotal: !editCurrency || editCurrency === 'INR',
+          decimals: decimalsForCurrency(editCurrency),
         })
 
         // Payments & refund handling
         const currentPaid = Number(sale.amountPaid)
         let newAmountPaid = currentPaid
-        let newBalanceDue = round2(Math.max(0, newTotals.totalAmount - currentPaid))
+        let newBalanceDue = roundTo(Math.max(0, newTotals.totalAmount - currentPaid), decimalsForCurrency(editCurrency))
         let newPaymentStatus: PaymentStatus = 'PAID'
 
         if (currentPaid > newTotals.totalAmount) {
-          const diffRefund = round2(currentPaid - newTotals.totalAmount)
+          const diffRefund = roundTo(currentPaid - newTotals.totalAmount, decimalsForCurrency(editCurrency))
           if (input.refundCashDifference !== false) {
             // Customer is refunded the difference in cash
             await tx.payment.create({
@@ -1962,7 +2074,7 @@ export async function editSale(input: EditSaleInput, actor: SaleActor): Promise<
           newPaymentStatus = 'PAID'
           newBalanceDue = 0
         } else {
-          newBalanceDue = round2(newTotals.totalAmount - currentPaid)
+          newBalanceDue = roundTo(newTotals.totalAmount - currentPaid, decimalsForCurrency(editCurrency))
           newPaymentStatus = currentPaid > 0 ? 'PARTIAL' : 'CREDIT'
         }
 
@@ -1994,6 +2106,7 @@ export async function editSale(input: EditSaleInput, actor: SaleActor): Promise<
           })
         }
         await postGstTransactionForSale(sale.id, tx)
+        await rebuildSaleTaxLines(tx, sale.id)
 
         // Audit Log
         await tx.auditLog.create({
@@ -2043,6 +2156,8 @@ export async function editSale(input: EditSaleInput, actor: SaleActor): Promise<
       { isolationLevel: 'Serializable', maxWait: 5000, timeout: 15000 }
     )
   )
+  await queueSaleEInvoice(edited.id)
+  return edited
 }
 
 export interface SettleSalePaymentInput {
@@ -2079,9 +2194,10 @@ export async function settleSalePayment(
           throw new Error('This bill has already been fully settled')
         }
 
-        const paymentAmount = round2(Math.min(amount, currentBalance))
-        const newPaid = round2(Number(sale.amountPaid) + paymentAmount)
-        const newBalance = round2(Math.max(0, Number(sale.totalAmount) - newPaid))
+        const payDec = decimalsForCurrency((sale as { currency?: string | null }).currency)
+        const paymentAmount = roundTo(Math.min(amount, currentBalance), payDec)
+        const newPaid = roundTo(Number(sale.amountPaid) + paymentAmount, payDec)
+        const newBalance = roundTo(Math.max(0, Number(sale.totalAmount) - newPaid), payDec)
         const newPaymentStatus: PaymentStatus = newBalance === 0 ? 'PAID' : 'PARTIAL'
 
         await tx.payment.create({

@@ -359,3 +359,81 @@ function getSovereignHeadings(code: TerritoryCode): { en: string; ar: string } {
       }
   }
 }
+
+// ─── Phase 4: printed invoice = posted sale ────────────────────────────────
+export interface SavedSaleForInvoice {
+  items: Array<{
+    name: string
+    quantity: number
+    unitPrice: number
+    discountAmount: number
+    taxPercent: number
+    taxAmount: number
+    totalAmount: number
+  }>
+  subtotal: number
+  discountAmount: number
+  taxAmount: number
+  totalAmount: number
+}
+
+/**
+ * Builds the invoice breakdown from the amounts that were actually posted (sale + sale items),
+ * so the printed invoice always matches the books and the tax lines. Only labels/headings come
+ * from the territory profile; nothing is recalculated.
+ */
+export function breakdownFromSavedSale(sale: SavedSaleForInvoice, territoryCode: TerritoryCode): SovereignTaxBreakdown {
+  const base = calculateSovereignInvoiceTax([], territoryCode)
+  const currency = base.currencyCode
+  const sample = calculateSovereignInvoiceTax(
+    [{ name: 'x', quantity: 1, unitPrice: 1, category: 'MEDICINE', isPrescription: true }],
+    territoryCode
+  ).lines[0]
+  const isVat = base.regime !== 'GST'
+  let standardBase = 0
+  let zeroBase = 0
+  const lines: SovereignLineItemOutput[] = sale.items.map((it) => {
+    const net = roundCurrency(it.totalAmount - it.taxAmount, currency)
+    const zero = isVat && it.taxPercent === 0
+    if (zero) zeroBase += net
+    else standardBase += net
+    return {
+      name: it.name,
+      nameAr: it.name,
+      quantity: it.quantity,
+      unitPrice: it.unitPrice,
+      grossAmount: roundCurrency(it.unitPrice * it.quantity, currency),
+      discountAmount: it.discountAmount,
+      netAmount: net,
+      taxRatePercent: it.taxPercent,
+      taxAmount: it.taxAmount,
+      totalAmount: it.totalAmount,
+      isZeroRated: zero,
+      isExempt: false,
+      taxExemptionCode: zero ? sample?.taxExemptionCode : undefined,
+      taxExemptionReasonEn: zero ? sample?.taxExemptionReasonEn : undefined,
+      taxExemptionReasonAr: zero ? sample?.taxExemptionReasonAr : undefined,
+      patientPayableAmount: it.totalAmount,
+      formattedTotalEn: formatCurrency(it.totalAmount, { currency, locale: 'en' }),
+      formattedTotalAr: formatCurrency(it.totalAmount, { currency, locale: 'ar' }),
+    }
+  })
+  const rawTotal = lines.reduce((s, l) => s + l.totalAmount, 0)
+  return {
+    ...base,
+    subtotalGross: sale.subtotal,
+    totalDiscounts: sale.discountAmount,
+    taxableStandardBase: roundCurrency(standardBase, currency),
+    taxableZeroRatedBase: roundCurrency(zeroBase, currency),
+    taxableExemptBase: 0,
+    vatStandardTotal: sale.taxAmount,
+    totalTax: sale.taxAmount,
+    roundOff: roundCurrency(sale.totalAmount - rawTotal, currency),
+    grandTotal: sale.totalAmount,
+    aasandhaTotalCoverage: undefined,
+    patientNetPayable: sale.totalAmount,
+    formattedGrandTotalEn: formatCurrency(sale.totalAmount, { currency, locale: 'en' }),
+    formattedGrandTotalAr: formatCurrency(sale.totalAmount, { currency, locale: 'ar' }),
+    lines,
+  }
+}

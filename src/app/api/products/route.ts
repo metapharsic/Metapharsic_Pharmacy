@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { ZodError } from 'zod'
 
 import { requirePermission } from '@/lib/auth/auth-helpers'
+import { requireOrgId } from '@/lib/auth/require-org-id'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { prisma } from '@/lib/db/prisma'
 import {
@@ -121,7 +122,7 @@ export async function POST(req: NextRequest) {
       imageUrl: data.imageUrl || null,
       isActive: data.isActive,
       isReturnable: data.isReturnable,
-      organizationId: user.organizationId || null,
+      organizationId: requireOrgId(user),
       createdById: userId,
       categoryIds: data.categoryIds,
       barcodes: data.barcodes,

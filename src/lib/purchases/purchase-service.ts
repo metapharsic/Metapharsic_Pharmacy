@@ -10,7 +10,15 @@ import type {
 import { Prisma } from '@prisma/client'
 import type { z } from 'zod'
 
+import { requireOrgId } from '@/lib/auth/require-org-id'
 import prisma from '@/lib/db/prisma'
+import { defaultComponents, indiaStateCode, isInterState, resolveLineTax, type LineTaxResult } from '@/lib/tax/tax-engine'
+import {
+  loadTaxRules,
+  recordReturnTaxLines,
+  recordTransactionTaxLines,
+  resolveSellerContext,
+} from '@/lib/tax/tax-rule-service'
 import {
   assertBranchAccess,
   resolveBranchScope,
@@ -121,7 +129,7 @@ export async function createSupplier(
   const supplier = await prisma.supplier.create({
     data: {
       ...data,
-      organizationId: actor.organizationId || null,
+      organizationId: requireOrgId(actor),
       creditDays: data.creditDays ?? 30,
       outstandingBalance: 0,
       isActive: true,
@@ -326,6 +334,16 @@ export async function createPurchase(
   const purchase = await prisma.$transaction(async (tx) => {
     const purchaseNumber = `PO-${Date.now()}`
 
+    // Tax engine (Phase 2): split the supplier's rate into CGST+SGST / IGST / VAT.
+    const taxCtx = await resolveSellerContext(tx, command.branchId)
+    const taxRules = taxCtx ? await loadTaxRules(tx, taxCtx.countryCode) : []
+    const purchaseDate = new Date()
+    const interState =
+      taxCtx?.regime === 'GST'
+        ? isInterState(taxCtx.stateCode, indiaStateCode(supplier.state, supplier.gstin))
+        : false
+    const lineTaxes: { taxable: number; tax: LineTaxResult; productId: string }[] = []
+
     let orderSubtotal = 0
     let orderDiscount = 0
     let orderTax = 0
@@ -342,6 +360,25 @@ export async function createPurchase(
       orderDiscount += lineDiscount
       orderTax += lineTax
       orderTotal += lineTotal
+
+      if (taxCtx) {
+        const tax = resolveLineTax({
+          rules: taxRules,
+          countryCode: taxCtx.countryCode,
+          date: purchaseDate,
+          product: { gstRate: item.taxPercent },
+          interState,
+          rate: item.taxPercent,
+        })
+        if (Math.abs(tax.taxPercent - item.taxPercent) > 0.001) {
+          // Supplier invoice rate wins; no stored rule for this rate.
+          tax.components = defaultComponents(taxCtx.regime, item.taxPercent, tax.interState)
+          tax.taxPercent = item.taxPercent
+          tax.ruleId = null
+          tax.ruleVersion = null
+        }
+        lineTaxes.push({ taxable: Math.round(lineTaxable * 100) / 100, tax, productId: item.productId })
+      }
 
       return {
         productId: item.productId,
@@ -374,6 +411,8 @@ export async function createPurchase(
         totalAmount: Math.round(orderTotal * 100) / 100,
         balanceDue: Math.round(orderTotal * 100) / 100,
         createdById: actor.id,
+        currency: taxCtx?.currency ?? null,
+        legalEntityId: taxCtx?.legalEntityId ?? null,
         items: {
           create: itemsData,
         },
@@ -386,6 +425,15 @@ export async function createPurchase(
         createdBy: { select: { id: true, name: true } },
       },
     })
+
+    if (taxCtx) {
+      await recordTransactionTaxLines(
+        tx,
+        taxCtx,
+        { type: 'PURCHASE', id: purchase.id, date: purchaseDate },
+        lineTaxes.map((l, i) => ({ lineNo: i + 1, productId: l.productId, taxableAmount: l.taxable, tax: l.tax }))
+      )
+    }
 
     await tx.auditLog.create({
       data: {
@@ -1067,6 +1115,22 @@ export async function createPurchaseReturn(
           }),
         },
       },
+    })
+
+    // Reverse the input tax of the returned goods (debit note), Phase 2 tax engine.
+    await recordReturnTaxLines(tx, {
+      branchId: purchase.branchId,
+      original: { type: 'PURCHASE', id: purchase.id },
+      returnDoc: { type: 'PURCHASE_RETURN', id: purchaseReturn.id, date: new Date(data.returnDate) },
+      items: data.items.map((item) => {
+        const poItem = itemMap.get(item.purchaseItemId)!
+        const discount = Number(poItem.discountPercent ?? 0)
+        return {
+          productId: poItem.productId,
+          taxableAmount: item.quantity * item.unitCost * (1 - discount / 100),
+          ratePercent: Number(poItem.taxPercent ?? 0),
+        }
+      }),
     })
 
     // Reverse inventory for each returned item

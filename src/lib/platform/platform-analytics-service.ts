@@ -122,7 +122,13 @@ export interface ChemistFinancialStats {
   }>
 }
 
+const ROLLUP_CURRENCY = 'INR'
+
 export interface PlatformRollupSummary {
+  /** Currency of every total below (INR shops only). */
+  currency: string
+  /** Shops in other currencies: not added to the totals (workbook §10.3). */
+  excludedFromRollup: { organizationName: string; currency: string; revenue: number }[]
   totalRevenue: number
   totalPurchases: number
   totalCogs: number
@@ -176,6 +182,7 @@ export async function getPlatformChemistAnalytics(): Promise<PlatformAnalyticsDa
   let rollupPayables = 0
   let rollupBranchesCount = 0
   let rollupStaffCount = 0
+  const excludedFromRollup: PlatformRollupSummary['excludedFromRollup'] = []
 
   for (const org of organizations) {
     const branchIds = org.branches.map((b) => b.id)
@@ -347,12 +354,7 @@ export async function getPlatformChemistAnalytics(): Promise<PlatformAnalyticsDa
 
     // 7. Individual Item Purchase, Sales, Profit & Live Stock Ledger for this Entity
     const entityProducts = await prisma.product.findMany({
-      where: {
-        OR: [
-          { organizationId: org.id },
-          ...(org.code === 'DEFAULT' ? [{ organizationId: null }] : []),
-        ],
-      },
+      where: { organizationId: org.id },
       include: {
         inventory: {
           where: { branchId: { in: branchIds } },
@@ -492,13 +494,21 @@ export async function getPlatformChemistAnalytics(): Promise<PlatformAnalyticsDa
     })
 
     // Accumulate Rollup
-    rollupRevenue += grossRevenue
-    rollupPurchases += totalPurchaseAmt
-    rollupCogs += shopCogs
-    rollupInventoryCost += valuationAtCost
-    rollupInventoryMrp += valuationAtMrp
-    rollupReceivables += accountsReceivable
-    rollupPayables += accountsPayable
+    // Phase 5 (workbook §10.3): never add INR, OMR, BHD and SAR as one unit. The platform
+    // totals cover INR shops only; other-currency shops are listed for the owner to see apart
+    // (consolidated, FX-converted figures: Reports → Consolidated, or Owner console revenue).
+    const shopCurrency = (org.currency || 'INR').toUpperCase()
+    if (shopCurrency === ROLLUP_CURRENCY) {
+      rollupRevenue += grossRevenue
+      rollupPurchases += totalPurchaseAmt
+      rollupCogs += shopCogs
+      rollupInventoryCost += valuationAtCost
+      rollupInventoryMrp += valuationAtMrp
+      rollupReceivables += accountsReceivable
+      rollupPayables += accountsPayable
+    } else {
+      excludedFromRollup.push({ organizationName: org.name, currency: shopCurrency, revenue: Math.round(grossRevenue * 1000) / 1000 })
+    }
     rollupBranchesCount += org.branches.length
     rollupStaffCount += org._count.users
 
@@ -559,6 +569,8 @@ export async function getPlatformChemistAnalytics(): Promise<PlatformAnalyticsDa
     rollupRevenue > 0 ? Math.round((netPlatformProfit / rollupRevenue) * 1000) / 10 : 0
 
   const platformSummary: PlatformRollupSummary = {
+    currency: ROLLUP_CURRENCY,
+    excludedFromRollup,
     totalRevenue: Math.round(rollupRevenue * 100) / 100,
     totalPurchases: Math.round(rollupPurchases * 100) / 100,
     totalCogs: Math.round(rollupCogs * 100) / 100,

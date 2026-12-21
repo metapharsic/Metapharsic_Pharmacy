@@ -6,7 +6,9 @@ import { addDays } from 'date-fns'
 import prisma from '@/lib/db/prisma'
 import { ReportService } from '@/lib/reports/report-service'
 
-const HAS_DB = Boolean(process.env.DATABASE_URL)
+// Destructive: only runs against a dedicated database named by TEST_DATABASE_URL,
+// never the development DATABASE_URL.
+const HAS_DB = Boolean(process.env.TEST_DATABASE_URL)
 
 ;(HAS_DB ? describe : describe.skip)('ReportService Integration', () => {
   let orgId: string

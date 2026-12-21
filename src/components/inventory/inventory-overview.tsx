@@ -126,9 +126,11 @@ export function InventoryOverview({
   const { isAr, translateCategory } = useI18n()
 
   // Determine admin role for this session
-  const isAdmin = (session?.user?.roles ?? []).some((r: string) =>
-    ['admin', 'owner', 'super_admin'].includes(r.toLowerCase())
-  )
+  const isAdmin =
+    Boolean(session?.user?.isSuperAdmin) ||
+    (session?.user?.roles ?? []).some((r: string) =>
+      ['admin', 'owner', 'super_admin'].includes(r.toLowerCase())
+    )
 
   // Admin Inventory Dialogs State
   const [adminEditOpen, setAdminEditOpen] = useState(false)
@@ -239,7 +241,7 @@ export function InventoryOverview({
       const params = new URLSearchParams()
       if (branchId !== 'all') params.set('branchId', branchId)
       if (categoryId !== 'all') params.set('categoryId', categoryId)
-      const res = await fetch(`/api/inventory/summary?${params.toString()}`)
+      const res = await fetch(`/api/inventory/summary?${params.toString()}`, { cache: 'no-store' })
       const json = await res.json()
       if (json.success && json.data) {
         setSummary(json.data as InventorySummary)
@@ -264,7 +266,7 @@ export function InventoryOverview({
         if (categoryId !== 'all') params.set('categoryId', categoryId)
         if (status !== 'all') params.set('status', status)
 
-        const res = await fetch(`/api/inventory?${params.toString()}`)
+        const res = await fetch(`/api/inventory?${params.toString()}`, { cache: 'no-store' })
         const json = (await res.json()) as {
           success: boolean
           data?: InventoryRow[]
@@ -983,6 +985,7 @@ export function InventoryOverview({
         onSaved={() => {
           void load({ reset: false })
           void loadSummary()
+          router.refresh()
         }}
       />
 
@@ -998,6 +1001,7 @@ export function InventoryOverview({
         onDeleted={() => {
           void load({ reset: true })
           void loadSummary()
+          router.refresh()
         }}
       />
     </div>

@@ -85,7 +85,7 @@ describe('AI Strip Scanner Routes', () => {
     })
 
     it('commits scanned strip to inventory', async () => {
-      mockedRequirePermission.mockResolvedValueOnce({ id: 'u1' })
+      mockedRequirePermission.mockResolvedValueOnce({ id: 'u1', organizationId: 'org-1' })
       mockedCommit.mockResolvedValueOnce({
         productId: 'p1',
         productName: 'Augmentin 625 Duo',

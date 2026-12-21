@@ -5,7 +5,9 @@ import prisma from '@/lib/db/prisma'
 
 import { runMultiThreadedExpirySweep } from './expiry-orchestrator'
 
-const HAS_DB = Boolean(process.env.DATABASE_URL)
+// Destructive: only runs against a dedicated database named by TEST_DATABASE_URL,
+// never the development DATABASE_URL.
+const HAS_DB = Boolean(process.env.TEST_DATABASE_URL)
 const maybeDescribe = HAS_DB ? describe : describe.skip
 
 maybeDescribe('Batch Expiry Multi-Threaded Engine (Integration)', () => {
@@ -16,6 +18,9 @@ maybeDescribe('Batch Expiry Multi-Threaded Engine (Integration)', () => {
   let batchPastActiveId: string
   let batchPastBlockedId: string
   let batchFutureActiveId: string
+  // Cleanup deletes only these ids. Filtering by a possibly undefined productId
+  // would make Prisma drop the filter and delete every batch.
+  let createdBatchIds: string[] = []
 
   beforeAll(async () => {
     const org = await prisma.organization.create({
@@ -51,6 +56,7 @@ maybeDescribe('Batch Expiry Multi-Threaded Engine (Integration)', () => {
         mrp: 20.0,
         unitOfMeasure: 'Strip',
         createdById: userId,
+        organizationId: orgId,
       },
     })
     productId = product.id
@@ -58,13 +64,11 @@ maybeDescribe('Batch Expiry Multi-Threaded Engine (Integration)', () => {
 
   afterAll(async () => {
     await prisma.batchStatusLog.deleteMany({
-      where: { batchId: { in: [batchPastActiveId, batchPastBlockedId, batchFutureActiveId].filter(Boolean) } },
+      where: { batchId: { in: createdBatchIds } },
     }).catch(() => {})
-
     await prisma.batch.deleteMany({
-      where: { productId },
+      where: { id: { in: createdBatchIds } },
     }).catch(() => {})
-
     await prisma.product.delete({ where: { id: productId } }).catch(() => {})
     await prisma.user.delete({ where: { id: userId } }).catch(() => {})
     await prisma.branch.delete({ where: { id: branchId } }).catch(() => {})
@@ -73,12 +77,11 @@ maybeDescribe('Batch Expiry Multi-Threaded Engine (Integration)', () => {
 
   beforeEach(async () => {
     await prisma.batchStatusLog.deleteMany({
-      where: { batch: { productId } },
+      where: { batchId: { in: createdBatchIds } },
     }).catch(() => {})
     await prisma.batch.deleteMany({
-      where: { productId },
+      where: { id: { in: createdBatchIds } },
     }).catch(() => {})
-
     const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000)
     const twoDaysAgo = new Date(Date.now() - 48 * 60 * 60 * 1000)
     const nextMonth = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
@@ -97,6 +100,7 @@ maybeDescribe('Batch Expiry Multi-Threaded Engine (Integration)', () => {
       },
     })
     batchPastActiveId = b1.id
+    createdBatchIds.push(b1.id)
 
     // 2. Due expired blocked/quarantined batch
     const b2 = await prisma.batch.create({
@@ -112,6 +116,7 @@ maybeDescribe('Batch Expiry Multi-Threaded Engine (Integration)', () => {
       },
     })
     batchPastBlockedId = b2.id
+    createdBatchIds.push(b2.id)
 
     // 3. Valid future batch
     const b3 = await prisma.batch.create({
@@ -127,6 +132,7 @@ maybeDescribe('Batch Expiry Multi-Threaded Engine (Integration)', () => {
       },
     })
     batchFutureActiveId = b3.id
+    createdBatchIds.push(b3.id)
   })
 
   it('correctly expires past ACTIVE and BLOCKED batches while leaving future batches ACTIVE', async () => {

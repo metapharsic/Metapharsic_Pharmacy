@@ -7,6 +7,7 @@ import type { NextRequest } from 'next/server'
 import { NextResponse } from 'next/server'
 
 import { requirePermission } from '@/lib/auth/auth-helpers'
+import { requireOrgId } from '@/lib/auth/require-org-id'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { MAX_CSV_FILE_SIZE } from '@/lib/constants/product-import'
 import { prisma } from '@/lib/db/prisma'
@@ -67,7 +68,7 @@ export async function POST(req: NextRequest) {
     const result = await importProductsFromCsv(
       { name: file.name, size: buffer.length, type: file.type, content: buffer },
       user.id,
-      user.organizationId ?? null
+      requireOrgId(user)
     )
 
     if (result.failed > 0) {

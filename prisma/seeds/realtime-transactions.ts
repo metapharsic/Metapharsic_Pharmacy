@@ -79,7 +79,7 @@ async function main() {
     let sup = await prisma.supplier.findFirst({
       where: {
         name: s.name,
-        OR: [{ organizationId: 'default-org' }, { organizationId: null }],
+        organizationId: 'default-org',
       },
     })
     if (!sup) {
@@ -167,7 +167,7 @@ async function main() {
     let cust = await prisma.customer.findFirst({
       where: {
         phone: c.phone,
-        OR: [{ organizationId: 'default-org' }, { organizationId: null }],
+        organizationId: 'default-org',
       },
     })
     if (!cust) {
@@ -244,7 +244,7 @@ async function main() {
     let doc = await prisma.doctor.findFirst({
       where: {
         name: d.name,
-        OR: [{ organizationId: 'default-org' }, { organizationId: null }],
+        organizationId: 'default-org',
       },
     })
     if (!doc) {

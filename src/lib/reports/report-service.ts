@@ -71,7 +71,7 @@ export class ReportService {
   static async getDailyStockPosition(branchId: string, pagination?: ReportPagination) {
     const { page, limit } = normalizePagination(pagination)
     const inventory = await prisma.inventory.findMany({
-      where: { branchId },
+      where: { branchId, product: { isActive: true } },
       include: {
         product: true,
       },
@@ -113,6 +113,7 @@ export class ReportService {
         expiryDate: {
           lte: thresholdDate,
         },
+        product: { isActive: true },
       },
       include: {
         product: true,

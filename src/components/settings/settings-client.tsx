@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { Building2, FileText, Bell, Save, ShieldCheck, Lock, Loader2, KeyRound, QrCode, Copy, CheckCircle2, Sparkles, Zap, Activity, Check } from 'lucide-react'
+import { Building2, FileText, Bell, Save, ShieldCheck, Lock, Loader2, KeyRound, QrCode, Copy, CheckCircle2, Sparkles, Zap, Activity, Check, MapPin, FileCheck2, AppWindow } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -11,6 +11,9 @@ import { Badge } from '@/components/ui/badge'
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs'
 import { useToast } from '@/lib/hooks/use-toast'
 import { PeriodLockCard } from './period-lock-card'
+import { TerritoryStructureCard } from './territory-structure-card'
+import { EInvoiceSettingsCard } from './einvoice-settings-card'
+import { AppsSsoSettingsCard } from './apps-sso-settings-card'
 import { MfaQrSetupCard } from '@/components/auth/mfa-qr-setup-card'
 import { cn } from '@/lib/utils/cn'
 
@@ -34,6 +37,7 @@ export function SettingsClient() {
 
   // POS & Billing settings
   const [invoicePrefix, setInvoicePrefix] = useState('')
+  const [currency, setCurrency] = useState('')
   const [receiptFooter, setReceiptFooter] = useState('')
   const [lowStockThreshold, setLowStockThreshold] = useState('')
   const [expiryAlertDays, setExpiryAlertDays] = useState('')
@@ -100,6 +104,7 @@ export function SettingsClient() {
           setCity(org.city || '')
           setState(org.state || '')
           setPincode(org.pincode || '')
+          setCurrency(org.currency || '')
 
           if (org.settingsMap) {
             setInvoicePrefix(org.settingsMap.invoicePrefix || 'PC-HO-')
@@ -262,7 +267,34 @@ export function SettingsClient() {
             <span className="text-sm">⚡</span>
             Automated Refills &amp; Retention
           </TabsTrigger>
+          <TabsTrigger value="territories" className="gap-1.5 text-xs">
+            <MapPin className="h-3.5 w-3.5 text-sky-600" />
+            Territories &amp; Zones
+          </TabsTrigger>
+          <TabsTrigger value="einvoice" className="gap-1.5 text-xs">
+            <FileCheck2 className="h-3.5 w-3.5 text-emerald-600" />
+            E-invoicing
+          </TabsTrigger>
+          <TabsTrigger value="apps-sso" className="gap-1.5 text-xs">
+            <AppWindow className="h-3.5 w-3.5 text-violet-600" />
+            Apps &amp; SSO
+          </TabsTrigger>
         </TabsList>
+
+        {/* Other apps (Phase 6) and company single sign-on (Phase 7) */}
+        <TabsContent value="apps-sso" className="space-y-4">
+          <AppsSsoSettingsCard />
+        </TabsContent>
+
+        {/* E-invoicing: ZATCA Phase 2 (SA) and IRP (IN) per legal entity (Phase 4) */}
+        <TabsContent value="einvoice" className="space-y-4">
+          <EInvoiceSettingsCard />
+        </TabsContent>
+
+        {/* Territories, zones and branch grouping (Phase 1) */}
+        <TabsContent value="territories" className="space-y-4">
+          <TerritoryStructureCard />
+        </TabsContent>
 
         {/* Tab 1: Profile & Regulatory */}
         <TabsContent value="profile" className="space-y-4">
@@ -415,7 +447,7 @@ export function SettingsClient() {
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="currency">Base Currency</Label>
-                  <Input id="currency" value="INR (₹) - Indian Rupee" disabled className="bg-muted/40 text-xs" />
+                  <Input id="currency" value={currency || '-'} disabled className="bg-muted/40 text-xs" />
                 </div>
               </div>
 

@@ -77,7 +77,7 @@ describe('POST /api/products/import', () => {
   })
 
   it('returns 400 when no file is provided', async () => {
-    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1' })
+    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1', organizationId: 'org-1' })
     const res = await POST(makeFormDataReq(new FormData()))
     expect(res.status).toBe(400)
     const body = await res.json()
@@ -86,7 +86,7 @@ describe('POST /api/products/import', () => {
   })
 
   it('returns 400 when the file field is not a file', async () => {
-    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1' })
+    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1', organizationId: 'org-1' })
     const fd = new FormData()
     fd.append('file', 'not-a-file-object')
     const res = await POST(makeFormDataReq(fd))
@@ -94,7 +94,7 @@ describe('POST /api/products/import', () => {
   })
 
   it('returns 400 for an oversized file without invoking the service', async () => {
-    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1' })
+    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1', organizationId: 'org-1' })
     const fd = new FormData()
     fd.append('file', new File([new ArrayBuffer(101)], 'products.csv', { type: 'text/csv' }))
     const res = await POST(makeFormDataReq(fd))
@@ -105,7 +105,7 @@ describe('POST /api/products/import', () => {
   })
 
   it('imports successfully, writes an audit log, and returns a summary', async () => {
-    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1' })
+    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1', organizationId: 'org-1' })
     mockedImportProductsFromCsv.mockResolvedValueOnce(successSummary)
     mockedAuditLog.mockResolvedValueOnce({})
 
@@ -122,7 +122,7 @@ describe('POST /api/products/import', () => {
     expect(mockedImportProductsFromCsv).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'products.csv', type: 'text/csv' }),
       'u1',
-      null
+      'org-1'
     )
     expect(mockedAuditLog).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -137,7 +137,7 @@ describe('POST /api/products/import', () => {
   })
 
   it('returns 400 with the error report and does not audit when rows fail', async () => {
-    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1' })
+    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1', organizationId: 'org-1' })
     mockedImportProductsFromCsv.mockResolvedValueOnce(failureSummary)
 
     const fd = new FormData()
@@ -153,7 +153,7 @@ describe('POST /api/products/import', () => {
   })
 
   it('maps a conflict error to 409', async () => {
-    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1' })
+    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1', organizationId: 'org-1' })
     mockedImportProductsFromCsv.mockRejectedValueOnce(
       new Error('Conflict: one or more SKU or barcode values already exist. No rows were imported.')
     )
@@ -167,7 +167,7 @@ describe('POST /api/products/import', () => {
   })
 
   it('returns 500 on an unexpected service error', async () => {
-    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1' })
+    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1', organizationId: 'org-1' })
     mockedImportProductsFromCsv.mockRejectedValueOnce(new Error('boom'))
 
     const fd = new FormData()

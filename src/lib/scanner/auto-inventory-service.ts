@@ -3,6 +3,7 @@
 // Connects AI Strip Scanner with transactional PostgreSQL
 // ─────────────────────────────────────────────────────────────
 import prisma from '@/lib/db/prisma'
+import { setTenantDbContext } from '@/lib/db/tenant-db-context'
 import { processPharmaOcrText } from '@/lib/scanner/pharma-ocr-engine'
 import type {
   CommitInventoryScanInput,
@@ -210,13 +211,20 @@ export async function analyzeScannedStrip(
  */
 export async function commitScannedInventory(
   input: CommitInventoryScanInput,
-  userId: string
+  userId: string,
+  organizationId: string
 ): Promise<CommitInventoryScanResult> {
+  // Branch must belong to the caller's organization (tenant isolation)
   const branch = await prisma.branch.findFirst({
-    where: input.branchId ? { id: input.branchId } : { isActive: true },
+    where: input.branchId
+      ? { id: input.branchId, organizationId }
+      : { organizationId, isActive: true },
     select: { id: true },
   })
-  const branchId = branch?.id ?? 'default-branch'
+  if (!branch) {
+    throw new Error('Forbidden: branch not found in your organization')
+  }
+  const branchId = branch.id
 
   // Default expiry date fallback if invalid
   const targetExpiry = input.expiryDate
@@ -227,14 +235,23 @@ export async function commitScannedInventory(
   const purchasePrice = input.purchasePrice ?? Math.round(input.mrp * 0.72 * 100) / 100
 
   return await prisma.$transaction(async (tx) => {
+    await setTenantDbContext(tx, organizationId)
     let targetProductId = input.productId
+
+    if (targetProductId && !input.isNewProduct) {
+      const owned = await tx.product.findFirst({
+        where: { id: targetProductId, organizationId },
+        select: { id: true },
+      })
+      if (!owned) throw new Error('Forbidden: product not found in your organization')
+    }
 
     // 1. Create product if new
     if (!targetProductId || input.isNewProduct) {
       const generatedSku = input.sku?.trim() || `SKU-${Date.now().toString().slice(-6)}`
 
       const defaultCategory = await tx.category.findFirst({
-        where: { isActive: true },
+        where: { organizationId, isActive: true },
         select: { id: true },
       })
 
@@ -271,6 +288,7 @@ export async function commitScannedInventory(
           mrp: input.mrp,
           costPrice: purchasePrice,
           createdById: userId,
+          organizationId,
           categories: defaultCategory
             ? {
                 create: [{ categoryId: defaultCategory.id }],

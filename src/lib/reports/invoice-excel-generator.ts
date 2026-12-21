@@ -32,17 +32,19 @@ export interface PharmacyCredentials {
   email: string
 }
 
+// Phase 4: no demo fallbacks — a tax invoice must never show another business's
+// GSTIN/VAT no., licence or pharmacist. Missing shop details print blank (fill them in Settings).
 export const DEFAULT_PHARMACY_INFO: PharmacyCredentials = {
-  name: 'METAPHARSIC LIFESCIENCES & PHARMACARE',
-  legalName: 'Metapharsic Healthcare Solutions Private Limited',
-  address: 'Plot 42, Metro Health City, HITEC City Phase 2',
-  cityStatePin: 'Hyderabad, Telangana - 500081',
-  gstin: '36AAAAA0000A1Z5',
-  dlNumber: 'DL No. 20B/21B-TS/HYD/2026/88912',
-  fssaiNumber: 'FSSAI Lic. 13626011000492',
-  regPharmacist: 'Reg. Pharmacist: TS-PH-78921',
-  phone: '+91 99855 89599',
-  email: 'billing@metapharsic.com',
+  name: '',
+  legalName: '',
+  address: '',
+  cityStatePin: '',
+  gstin: '',
+  dlNumber: '',
+  fssaiNumber: '',
+  regPharmacist: '',
+  phone: '',
+  email: '',
 }
 
 function round2(num: number): number {

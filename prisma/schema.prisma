@@ -32,6 +32,7 @@ model User {
   isSuperAdmin       Boolean   @default(false)
   mustChangePassword Boolean   @default(false)
   lastLoginAt        DateTime?
+  lastSeenAt         DateTime? // Phase 1: updated on activity (max once a minute) for live user counts
   failedLoginCount   Int       @default(0)
   lockedUntil        DateTime?
   mfaEnabled         Boolean   @default(false)
@@ -218,15 +219,32 @@ model Organization {
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
 
-  branches   Branch[]
-  settings   OrganizationSetting[]
-  users      User[]
-  products   Product[]
-  customers  Customer[]
-  suppliers  Supplier[]
-  categories Category[]
+  branches            Branch[]
+  settings            OrganizationSetting[]
+  users               User[]
+  products            Product[]
+  customers           Customer[]
+  suppliers           Supplier[]
+  categories          Category[]
   cashDrawerEvents    CashDrawerEvent[]
   storeCameraMappings StoreCameraMapping[]
+
+  // Multi-app SaaS (Phase 1, IMPLEMENTATION_BASELINE §15 D12–D15)
+  onboardingStatus   String              @default("ACTIVE") // DRAFT, SUBMITTED, UNDER_REVIEW, ACTION_REQUIRED, APPROVED, PROVISIONING, ACTIVE, SUSPENDED, CLOSED
+  legalEntities      LegalEntity[]
+  tenantApplications TenantApplication[]
+  regions            Region[]
+  territories        Territory[]
+  zones              Zone[]
+  onboardingCases    OnboardingCase[]
+
+  // Phase 7 (workbook §19, D20): data placement. SHARED = platform database.
+  // DEDICATED = business data in its own database; the URL is read from the
+  // environment variable named in databaseUrlEnv (never stored in the database).
+  databaseMode   String    @default("SHARED") // SHARED, DEDICATED
+  databaseUrlEnv String?
+  dataRegion     String    @default("SHARED") // must match Country.dataRegion when that is not SHARED
+  dbMovedAt      DateTime?
 
   @@map("organizations")
 }
@@ -253,17 +271,25 @@ model Branch {
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt
 
-  organization     Organization       @relation(fields: [organizationId], references: [id])
-  users            User[]
-  inventory        Inventory[]
-  sales            Sale[]
-  purchases        Purchase[]
-  racks            Rack[]
-  NarcoticRegister NarcoticRegister[]
+  // Multi-app SaaS (Phase 1): legal entity drives tax/currency; zone is operational scope only
+  legalEntityId String?
+  zoneId        String?
+  legalEntity   LegalEntity? @relation(fields: [legalEntityId], references: [id])
+  zone          Zone?        @relation(fields: [zoneId], references: [id])
+
+  organization        Organization         @relation(fields: [organizationId], references: [id])
+  users               User[]
+  inventory           Inventory[]
+  sales               Sale[]
+  purchases           Purchase[]
+  racks               Rack[]
+  NarcoticRegister    NarcoticRegister[]
   cashDrawerEvents    CashDrawerEvent[]
   storeCameraMappings StoreCameraMapping[]
 
   @@unique([organizationId, code])
+  @@index([legalEntityId])
+  @@index([zoneId])
   @@map("branches")
 }
 
@@ -300,19 +326,19 @@ model Rack {
 // ─────────────────────────────────────────────────────────────
 
 model Category {
-  id             String        @id @default(cuid())
-  organizationId String?
+  id             String   @id @default(cuid())
+  organizationId String
   name           String
-  slug           String        @unique
+  slug           String   @unique
   description    String?
   parentId       String?
   imageUrl       String?
-  isActive       Boolean       @default(true)
-  sortOrder      Int           @default(0)
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
+  isActive       Boolean  @default(true)
+  sortOrder      Int      @default(0)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
 
-  organization Organization?     @relation(fields: [organizationId], references: [id])
+  organization Organization      @relation(fields: [organizationId], references: [id])
   parent       Category?         @relation("CategoryTree", fields: [parentId], references: [id])
   children     Category[]        @relation("CategoryTree")
   products     ProductCategory[]
@@ -323,7 +349,7 @@ model Category {
 
 model Product {
   id                     String            @id @default(cuid())
-  organizationId         String?
+  organizationId         String
   name                   String
   nameAr                 String?
   genericName            String?
@@ -346,10 +372,10 @@ model Product {
   sgstRate               Decimal           @default(6.00) @db.Decimal(5, 2)
   igstRate               Decimal           @default(12.00) @db.Decimal(5, 2)
   isGstExempt            Boolean           @default(false)
-  mrp                    Decimal           @db.Decimal(12, 2)
-  ptr                    Decimal?          @db.Decimal(12, 2) // Price to retailer
-  pts                    Decimal?          @db.Decimal(12, 2) // Price to stockist
-  costPrice              Decimal?          @db.Decimal(12, 2)
+  mrp                    Decimal           @db.Decimal(13, 3)
+  ptr                    Decimal?          @db.Decimal(13, 3) // Price to retailer
+  pts                    Decimal?          @db.Decimal(13, 3) // Price to stockist
+  costPrice              Decimal?          @db.Decimal(13, 3)
   rackId                 String?
   minStockLevel          Int               @default(10)
   maxStockLevel          Int?
@@ -359,9 +385,12 @@ model Product {
   isReturnable           Boolean           @default(true)
   createdById            String
   createdAt              DateTime          @default(now())
+  rackLabel              String?           @map("rack")
+  shelf                  String?
+  box                    String?
   updatedAt              DateTime          @updatedAt
 
-  organization       Organization?        @relation(fields: [organizationId], references: [id])
+  organization       Organization         @relation(fields: [organizationId], references: [id])
   createdBy          User                 @relation("ProductCreatedBy", fields: [createdById], references: [id])
   categories         ProductCategory[]
   barcodes           ProductBarcode[]
@@ -533,10 +562,10 @@ model Batch {
   manufacturingDate DateTime?
   expiryDate        DateTime
   dpcoCeiling       Decimal?    @db.Decimal(10, 2)
-  purchasePrice     Decimal     @db.Decimal(12, 2)
-  ptr               Decimal?    @db.Decimal(12, 2)
-  pts               Decimal?    @db.Decimal(12, 2)
-  mrp               Decimal     @db.Decimal(12, 2)
+  purchasePrice     Decimal     @db.Decimal(13, 3)
+  ptr               Decimal?    @db.Decimal(13, 3)
+  pts               Decimal?    @db.Decimal(13, 3)
+  mrp               Decimal     @db.Decimal(13, 3)
   quantity          Int         @default(0)
   reservedQuantity  Int         @default(0)
   soldQuantity      Int         @default(0)
@@ -546,6 +575,7 @@ model Batch {
   purchaseId        String?
   branchId          String?
   createdAt         DateTime    @default(now())
+  supplierId        String?
   updatedAt         DateTime    @updatedAt
 
   product            Product              @relation(fields: [productId], references: [id])
@@ -612,35 +642,46 @@ enum DisposalReason {
 // ─────────────────────────────────────────────────────────────
 
 model Sale {
-  billAllocations    BillAllocation[]
-  commissions        DoctorCommission[]
-  id                 String             @id @default(cuid())
-  invoiceNumber      String             @unique
-  branchId           String
-  customerId         String?
-  prescriptionId     String?
-  saleDate           DateTime           @default(now())
-  subtotal           Decimal            @db.Decimal(12, 2)
-  discountAmount     Decimal            @default(0) @db.Decimal(12, 2)
-  discountPercent    Decimal            @default(0) @db.Decimal(5, 2)
-  taxAmount          Decimal            @default(0) @db.Decimal(12, 2)
-  cgstAmount         Decimal            @default(0) @db.Decimal(12, 2)
-  sgstAmount         Decimal            @default(0) @db.Decimal(12, 2)
-  igstAmount         Decimal            @default(0) @db.Decimal(12, 2)
-  totalAmount        Decimal            @db.Decimal(12, 2)
-  amountPaid         Decimal            @default(0) @db.Decimal(12, 2)
-  balanceDue         Decimal            @default(0) @db.Decimal(12, 2)
-  status             SaleStatus         @default(COMPLETED)
-  paymentStatus      PaymentStatus      @default(PAID)
-  doctorName         String?
-  notes              String?
-  upiQrData          String?
-  thermalSlipPrinted Boolean            @default(false)
-  createdById        String
-  cancelledAt        DateTime?
-  cancelledReason    String?
-  createdAt          DateTime           @default(now())
-  updatedAt          DateTime           @updatedAt
+  billAllocations         BillAllocation[]
+  commissions             DoctorCommission[]
+  id                      String             @id @default(cuid())
+  invoiceNumber           String             @unique
+  branchId                String
+  customerId              String?
+  prescriptionId          String?
+  saleDate                DateTime           @default(now())
+  subtotal                Decimal            @db.Decimal(13, 3)
+  discountAmount          Decimal            @default(0) @db.Decimal(13, 3)
+  discountPercent         Decimal            @default(0) @db.Decimal(5, 2)
+  taxAmount               Decimal            @default(0) @db.Decimal(13, 3)
+  cgstAmount              Decimal            @default(0) @db.Decimal(13, 3)
+  sgstAmount              Decimal            @default(0) @db.Decimal(13, 3)
+  igstAmount              Decimal            @default(0) @db.Decimal(13, 3)
+  totalAmount             Decimal            @db.Decimal(13, 3)
+  amountPaid              Decimal            @default(0) @db.Decimal(13, 3)
+  balanceDue              Decimal            @default(0) @db.Decimal(13, 3)
+  status                  SaleStatus         @default(COMPLETED)
+  paymentStatus           PaymentStatus      @default(PAID)
+  doctorName              String?
+  notes                   String?
+  upiQrData               String?
+  thermalSlipPrinted      Boolean            @default(false)
+  createdById             String
+  cancelledAt             DateTime?
+  cancelledReason         String?
+  createdAt               DateTime           @default(now())
+  doctorId                String?
+  doctorCommissionPercent Decimal?           @db.Decimal(5, 2)
+  doctorCommissionAmount  Decimal?           @db.Decimal(13, 3)
+  billDiscountPercent     Decimal?           @default(0) @db.Decimal(5, 2)
+  roundOff                Decimal?           @default(0) @db.Decimal(7, 3)
+  updatedAt               DateTime           @updatedAt
+
+  // Phase 2: legal entity + transaction currency + place of supply (tax engine)
+  currency                String?
+  legalEntityId           String?
+  placeOfSupply           String? // IN: GST state code of the buyer when inter-state
+  legalEntity             LegalEntity?       @relation(fields: [legalEntityId], references: [id])
 
   branch             Branch               @relation(fields: [branchId], references: [id])
   customer           Customer?            @relation(fields: [customerId], references: [id])
@@ -681,16 +722,16 @@ model SaleItem {
   billedUnits      Int      @default(0)
   looseUnits       Int      @default(0)
   totalBaseQty     Int      @default(0)
-  unitPrice        Decimal  @db.Decimal(12, 2)
+  unitPrice        Decimal  @db.Decimal(13, 3)
   discountPercent  Decimal  @default(0) @db.Decimal(5, 2)
-  discountAmount   Decimal  @default(0) @db.Decimal(12, 2)
+  discountAmount   Decimal  @default(0) @db.Decimal(13, 3)
   taxPercent       Decimal  @default(0) @db.Decimal(5, 2)
   cgstPercent      Decimal  @default(0) @db.Decimal(5, 2)
   sgstPercent      Decimal  @default(0) @db.Decimal(5, 2)
   igstPercent      Decimal  @default(0) @db.Decimal(5, 2)
-  taxAmount        Decimal  @default(0) @db.Decimal(12, 2)
-  totalAmount      Decimal  @db.Decimal(12, 2)
-  mrp              Decimal  @db.Decimal(12, 2)
+  taxAmount        Decimal  @default(0) @db.Decimal(13, 3)
+  totalAmount      Decimal  @db.Decimal(13, 3)
+  mrp              Decimal  @db.Decimal(13, 3)
   hsnCode          String?
   returnedQuantity Int      @default(0)
   createdAt        DateTime @default(now())
@@ -708,7 +749,7 @@ model SaleItemBatch {
   saleItemId String
   batchId    String
   quantity   Int
-  unitPrice  Decimal @db.Decimal(12, 2)
+  unitPrice  Decimal @db.Decimal(13, 3)
 
   saleItem SaleItem @relation(fields: [saleItemId], references: [id], onDelete: Cascade)
   batch    Batch    @relation(fields: [batchId], references: [id])
@@ -723,7 +764,7 @@ model Payment {
   supplierId  String?
   purchaseId  String?
   method      PaymentMethod
-  amount      Decimal       @db.Decimal(12, 2)
+  amount      Decimal       @db.Decimal(13, 3)
   reference   String? // UPI ref, card last 4, cheque number
   notes       String?
   paymentDate DateTime      @default(now())
@@ -829,17 +870,22 @@ model Purchase {
   purchaseDate   DateTime       @default(now())
   expectedDate   DateTime?
   status         PurchaseStatus @default(DRAFT)
-  subtotal       Decimal        @default(0) @db.Decimal(12, 2)
-  discountAmount Decimal        @default(0) @db.Decimal(12, 2)
-  taxAmount      Decimal        @default(0) @db.Decimal(12, 2)
-  totalAmount    Decimal        @default(0) @db.Decimal(12, 2)
-  amountPaid     Decimal        @default(0) @db.Decimal(12, 2)
-  balanceDue     Decimal        @default(0) @db.Decimal(12, 2)
+  subtotal       Decimal        @default(0) @db.Decimal(13, 3)
+  discountAmount Decimal        @default(0) @db.Decimal(13, 3)
+  taxAmount      Decimal        @default(0) @db.Decimal(13, 3)
+  totalAmount    Decimal        @default(0) @db.Decimal(13, 3)
+  amountPaid     Decimal        @default(0) @db.Decimal(13, 3)
+  balanceDue     Decimal        @default(0) @db.Decimal(13, 3)
   notes          String?        @db.Text
   receivedAt     DateTime?
   createdById    String
   createdAt      DateTime       @default(now())
   updatedAt      DateTime       @updatedAt
+
+  // Phase 2: legal entity + transaction currency (tax engine)
+  currency       String?
+  legalEntityId  String?
+  legalEntity    LegalEntity?     @relation(fields: [legalEntityId], references: [id])
 
   branch    Branch           @relation(fields: [branchId], references: [id])
   supplier  Supplier         @relation(fields: [supplierId], references: [id])
@@ -870,13 +916,13 @@ model PurchaseItem {
   orderedQuantity   Int
   receivedQuantity  Int       @default(0)
   freeQuantity      Int       @default(0)
-  unitCost          Decimal   @db.Decimal(12, 2)
-  mrp               Decimal   @db.Decimal(12, 2)
-  ptr               Decimal?  @db.Decimal(12, 2)
+  unitCost          Decimal   @db.Decimal(13, 3)
+  mrp               Decimal   @db.Decimal(13, 3)
+  ptr               Decimal?  @db.Decimal(13, 3)
   discountPercent   Decimal   @default(0) @db.Decimal(5, 2)
   taxPercent        Decimal   @default(0) @db.Decimal(5, 2)
-  taxAmount         Decimal   @default(0) @db.Decimal(12, 2)
-  totalAmount       Decimal   @db.Decimal(12, 2)
+  taxAmount         Decimal   @default(0) @db.Decimal(13, 3)
+  totalAmount       Decimal   @db.Decimal(13, 3)
   batchNumber       String?
   expiryDate        DateTime?
   manufacturingDate DateTime?
@@ -896,7 +942,7 @@ model PurchaseReturn {
   supplierId   String
   returnDate   DateTime             @default(now())
   reason       String
-  totalAmount  Decimal              @db.Decimal(12, 2)
+  totalAmount  Decimal              @db.Decimal(13, 3)
   status       PurchaseReturnStatus @default(PENDING)
   notes        String?              @db.Text
   createdAt    DateTime             @default(now())
@@ -922,8 +968,8 @@ model PurchaseReturnItem {
   productId        String
   batchId          String?
   quantity         Int
-  unitCost         Decimal @db.Decimal(12, 2)
-  totalAmount      Decimal @db.Decimal(12, 2)
+  unitCost         Decimal @db.Decimal(13, 3)
+  totalAmount      Decimal @db.Decimal(13, 3)
   reason           String?
 
   purchaseReturn PurchaseReturn @relation(fields: [purchaseReturnId], references: [id], onDelete: Cascade)
@@ -942,7 +988,7 @@ model SaleReturn {
   customerId    String?
   returnDate    DateTime         @default(now())
   reason        String
-  totalAmount   Decimal          @db.Decimal(12, 2)
+  totalAmount   Decimal          @db.Decimal(13, 3)
   status        SaleReturnStatus @default(PENDING)
   refundMethod  PaymentMethod?
   refundRef     String?
@@ -971,8 +1017,8 @@ model SaleReturnItem {
   saleReturnId    String
   saleItemId      String
   quantity        Int
-  unitPrice       Decimal         @db.Decimal(12, 2)
-  totalAmount     Decimal         @db.Decimal(12, 2)
+  unitPrice       Decimal         @db.Decimal(13, 3)
+  totalAmount     Decimal         @db.Decimal(13, 3)
   restockDecision RestockDecision @default(RESTOCK)
   batchId         String?
 
@@ -993,8 +1039,8 @@ model CreditNote {
   noteNumber   String           @unique
   saleReturnId String           @unique
   customerId   String?
-  amount       Decimal          @db.Decimal(12, 2)
-  balanceUsed  Decimal          @default(0) @db.Decimal(12, 2)
+  amount       Decimal          @db.Decimal(13, 3)
+  balanceUsed  Decimal          @default(0) @db.Decimal(13, 3)
   status       CreditNoteStatus @default(ACTIVE)
   expiresAt    DateTime?
   createdAt    DateTime         @default(now())
@@ -1018,25 +1064,27 @@ enum CreditNoteStatus {
 // ─────────────────────────────────────────────────────────────
 
 model Customer {
-  id                 String   @id @default(cuid())
-  organizationId     String?
-  name               String
-  phone              String?
-  email              String?
-  gstin              String?
-  address            String?
-  city               String?
-  state              String?
-  pincode            String?
-  creditLimit        Decimal  @default(0) @db.Decimal(12, 2)
-  outstandingBalance Decimal  @default(0) @db.Decimal(12, 2)
-  creditDays         Int      @default(0)
-  isActive           Boolean  @default(true)
-  notes              String?
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  id                     String   @id @default(cuid())
+  organizationId         String
+  name                   String
+  phone                  String?
+  email                  String?
+  gstin                  String?
+  address                String?
+  city                   String?
+  state                  String?
+  pincode                String?
+  creditLimit            Decimal  @default(0) @db.Decimal(12, 2)
+  outstandingBalance     Decimal  @default(0) @db.Decimal(12, 2)
+  creditDays             Int      @default(0)
+  isActive               Boolean  @default(true)
+  notes                  String?
+  createdAt              DateTime @default(now())
+  discountTier           String?
+  patientDiscountPercent Decimal? @default(0) @db.Decimal(5, 2)
+  updatedAt              DateTime @updatedAt
 
-  organization  Organization?   @relation(fields: [organizationId], references: [id])
+  organization  Organization     @relation(fields: [organizationId], references: [id])
   sales         Sale[]
   payments      Payment[]
   saleReturns   SaleReturn[]
@@ -1055,8 +1103,8 @@ model CustomerLedger {
   id            String          @id @default(cuid())
   customerId    String
   type          LedgerEntryType
-  amount        Decimal         @db.Decimal(12, 2)
-  balance       Decimal         @db.Decimal(12, 2) // Running balance
+  amount        Decimal         @db.Decimal(13, 3)
+  balance       Decimal         @db.Decimal(13, 3) // Running balance
   referenceType String?
   referenceId   String?
   description   String
@@ -1071,7 +1119,7 @@ model CustomerLedger {
 
 model Supplier {
   id                 String   @id @default(cuid())
-  organizationId     String?
+  organizationId     String
   name               String
   contactPerson      String?
   phone              String?
@@ -1093,7 +1141,7 @@ model Supplier {
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
-  organization    Organization?    @relation(fields: [organizationId], references: [id])
+  organization    Organization     @relation(fields: [organizationId], references: [id])
   purchases       Purchase[]
   purchaseReturns PurchaseReturn[]
   payments        Payment[]
@@ -1128,8 +1176,8 @@ model SupplierLedger {
   id            String          @id @default(cuid())
   supplierId    String
   type          LedgerEntryType
-  amount        Decimal         @db.Decimal(12, 2)
-  balance       Decimal         @db.Decimal(12, 2)
+  amount        Decimal         @db.Decimal(13, 3)
+  balance       Decimal         @db.Decimal(13, 3)
   referenceType String?
   referenceId   String?
   description   String
@@ -1152,17 +1200,18 @@ enum LedgerEntryType {
 // ─────────────────────────────────────────────────────────────
 
 model Ledger {
-  group          String?
-  organizationId String?
-  voucherEntries VoucherEntry[]
-  id             String         @id @default(cuid())
-  code           String         @unique
-  name           String
-  type           LedgerType
-  parentId       String?
-  isSystem       Boolean        @default(false)
-  balance        Decimal        @default(0) @db.Decimal(15, 2)
-  createdAt      DateTime       @default(now())
+  group                String?
+  organizationId       String?
+  voucherEntries       VoucherEntry[]
+  id                   String         @id @default(cuid())
+  code                 String         @unique
+  name                 String
+  type                 LedgerType
+  parentId             String?
+  isSystem             Boolean        @default(false)
+  balance              Decimal        @default(0) @db.Decimal(16, 3)
+  createdAt            DateTime       @default(now())
+  legacyOrganizationId String?        @map("organizationid")
 
   parent   Ledger?       @relation("LedgerTree", fields: [parentId], references: [id])
   children Ledger[]      @relation("LedgerTree")
@@ -1184,8 +1233,8 @@ model LedgerEntry {
   id            String          @id @default(cuid())
   ledgerId      String
   type          LedgerEntryType
-  amount        Decimal         @db.Decimal(15, 2)
-  balance       Decimal         @db.Decimal(15, 2)
+  amount        Decimal         @db.Decimal(16, 3)
+  balance       Decimal         @db.Decimal(16, 3)
   description   String
   referenceType String?
   referenceId   String?
@@ -1203,17 +1252,18 @@ model LedgerEntry {
 // ─────────────────────────────────────────────────────────────
 
 model HsnCode {
-  id             String   @id @default(cuid())
-  organizationId String?
-  code           String   @unique
-  description    String
-  gstRate        Decimal  @db.Decimal(5, 2)
-  cgstRate       Decimal  @db.Decimal(5, 2)
-  sgstRate       Decimal  @db.Decimal(5, 2)
-  igstRate       Decimal  @db.Decimal(5, 2)
-  cessRate       Decimal  @default(0) @db.Decimal(5, 2)
-  isActive       Boolean  @default(true)
-  createdAt      DateTime @default(now())
+  id                   String   @id @default(cuid())
+  organizationId       String?
+  code                 String   @unique
+  description          String
+  gstRate              Decimal  @db.Decimal(5, 2)
+  cgstRate             Decimal  @db.Decimal(5, 2)
+  sgstRate             Decimal  @db.Decimal(5, 2)
+  igstRate             Decimal  @db.Decimal(5, 2)
+  cessRate             Decimal  @default(0) @db.Decimal(5, 2)
+  isActive             Boolean  @default(true)
+  createdAt            DateTime @default(now())
+  legacyOrganizationId String?  @map("organizationid")
 
   products Product[]
 
@@ -1400,7 +1450,7 @@ model Doctor {
   commissionPercent Decimal?             @db.Decimal(5, 2)
   notes             String?
   isActive          Boolean              @default(true)
-  organizationId    String?
+  organizationId    String
   createdAt         DateTime             @default(now())
   updatedAt         DateTime             @updatedAt
   prescriptions     Prescription[]
@@ -1548,15 +1598,22 @@ model DoctorCommission {
 }
 
 model Voucher {
-  id            String      @id @default(cuid())
-  voucherNumber String      @unique @map("voucher_no")
-  voucherType   VoucherType @default(RECEIPT) @map("voucher_type")
-  date          DateTime    @default(now())
-  narration     String?     @db.Text
-  branchId      String?     @map("branch_id")
-  createdById   String?     @map("created_by_id")
-  createdAt     DateTime    @default(now()) @map("created_at")
-  updatedAt     DateTime    @updatedAt @map("updated_at")
+  id              String      @id @default(cuid())
+  voucherNumber   String      @unique @map("voucher_no")
+  voucherType     VoucherType @default(RECEIPT) @map("voucher_type")
+  date            DateTime    @default(now())
+  narration       String?     @db.Text
+  branchId        String?     @map("branch_id")
+  createdById     String?     @map("created_by_id")
+  createdAt       DateTime    @default(now()) @map("created_at")
+  referenceNumber String?
+  totalAmount     Decimal     @default(0) @db.Decimal(16, 3)
+  updatedAt       DateTime    @updatedAt @map("updated_at")
+
+  // Phase 2: transaction currency + legal entity
+  currency        String?     @map("currency")
+  legalEntityId   String?     @map("legal_entity_id")
+  legalEntity     LegalEntity? @relation(fields: [legalEntityId], references: [id])
 
   branch    Branch?        @relation(fields: [branchId], references: [id])
   createdBy User?          @relation("VoucherCreatedBy", fields: [createdById], references: [id])
@@ -1573,8 +1630,9 @@ model VoucherEntry {
   ledgerId   String?   @map("ledger_id")
   customerId String?   @map("customer_id")
   entryType  EntryType @map("entry_type")
-  amount     Decimal   @db.Decimal(15, 2)
+  amount     Decimal   @db.Decimal(16, 3)
   createdAt  DateTime  @default(now()) @map("created_at")
+  narration  String?
 
   voucher     Voucher          @relation(fields: [voucherId], references: [id], onDelete: Cascade)
   ledger      Ledger?          @relation(fields: [ledgerId], references: [id])
@@ -1609,18 +1667,18 @@ model CashDrawerEvent {
   organizationId String
   branchId       String
   userId         String
-  eventType      String   // 'AUTO_CASH_COLLECTED' | 'MANUAL_ADMIN_OPEN' | 'EMERGENCY_OPEN' | 'SENSOR_DETECTED'
+  eventType      String // 'AUTO_CASH_COLLECTED' | 'MANUAL_ADMIN_OPEN' | 'EMERGENCY_OPEN' | 'SENSOR_DETECTED'
   invoiceNumber  String?
-  cashAmount     Decimal? @default(0) @db.Decimal(12, 2)
+  cashAmount     Decimal? @default(0) @db.Decimal(13, 3)
   snapshotData   String?  @db.Text
   deviceId       String?
   notes          String?
   openedAt       DateTime @default(now())
   createdAt      DateTime @default(now())
 
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  branch         Branch       @relation(fields: [branchId], references: [id], onDelete: Cascade)
-  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch       @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([organizationId, createdAt])
   @@index([branchId, createdAt])
@@ -1632,9 +1690,9 @@ model StoreCameraMapping {
   id             String    @id @default(cuid())
   organizationId String
   branchId       String
-  userId         String    // Mapped strictly to individual user/counter
+  userId         String // Mapped strictly to individual user/counter
   cameraName     String    @default("Counter Overhead Camera")
-  deviceId       String    // WebRTC deviceId, IP endpoint, or camera selector
+  deviceId       String // WebRTC deviceId, IP endpoint, or camera selector
   streamType     String    @default("WEBCAM") // "WEBCAM" | "RTSP" | "IP_CAM"
   ipStreamUrl    String?
   isActive       Boolean   @default(true)
@@ -1644,10 +1702,687 @@ model StoreCameraMapping {
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  branch         Branch       @relation(fields: [branchId], references: [id], onDelete: Cascade)
-  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch       Branch       @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([organizationId, userId])
   @@map("store_camera_mappings")
+}
+
+// =============================================================================
+// MODULE: MULTI-APP SAAS CONTROL PLANE (Phase 1 — IMPLEMENTATION_BASELINE §15)
+// Additive only. Existing pharmacy code keeps working; new fields are optional.
+// =============================================================================
+
+// Registered software products (Pharmacy, SmartMart AI, ETP, ...) — D15
+model Application {
+  id              String    @id @default(cuid())
+  code            String    @unique // PHARMACY, SMARTMART, ETP
+  name            String
+  description     String?
+  status          String    @default("NOT_DEPLOYED") // HEALTHY, DEGRADED, MAJOR_INCIDENT, OFFLINE, MAINTENANCE, NOT_DEPLOYED
+  version         String?
+  baseUrl         String?
+  healthUrl       String?
+  lastHeartbeatAt DateTime?
+  activeUsers     Int       @default(0)
+  // Phase 5 (workbook §11.1–11.2): last reported health metrics + planned maintenance
+  latencyMs        Int?
+  errorRatePct     Decimal?  @db.Decimal(6, 2)
+  requestsPerMin   Int?
+  failedJobs       Int?
+  maintenanceNote  String?
+  maintenanceUntil DateTime?
+  isActive        Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  plans              Plan[]
+  tenantApplications TenantApplication[]
+  apiKeys            AppApiKey[]
+
+  @@map("applications")
+}
+
+// Jurisdiction master — replaces hard-coded TS profiles over time — D14/D16
+model Country {
+  code                    String    @id // ISO-2: IN, OM, BH, SA (QA, MV parked)
+  name                    String
+  currency                String // INR, OMR, BHD, SAR
+  currencyDecimals        Int       @default(2) // OMR/BHD = 3
+  timezone                String
+  defaultLanguage         String    @default("en")
+  taxRegime               String // GST, VAT
+  isLaunched              Boolean   @default(false)
+  launchOrder             Int? // D18: IN=1, OM=2, BH=3, SA=4
+  // D20 hosting: all countries on one server for now; dataRegion lets a country move in-country later
+  dataRegion              String    @default("SHARED") // SHARED or an in-country region id (e.g. "OM-MUSCAT")
+  // D22 compliance sign-off: country goes live only after named reviewer signs
+  complianceReviewerName  String?
+  complianceReviewerEmail String?
+  complianceSignedOffAt   DateTime?
+  // Phase 4: country launch (only after sign-off + approved tax rules)
+  launchedAt              DateTime?
+  launchedBy              String?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+
+  legalEntities LegalEntity[]
+  plans         Plan[]
+  regions       Region[]
+  taxRules      TaxRule[]
+  onboardingCases OnboardingCase[]
+
+  @@map("countries")
+}
+
+// Subscription plan per application and country, priced in local currency — D21
+model Plan {
+  id            String   @id @default(cuid())
+  applicationId String
+  countryCode   String?
+  code          String // BASIC, PRO, ENTERPRISE
+  name          String
+  price         Decimal  @default(0) @db.Decimal(14, 3)
+  currency      String
+  billingCycle  String   @default("MONTHLY") // MONTHLY, YEARLY
+  userLimit     Int?
+  branchLimit   Int?
+  features      Json?
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  application        Application         @relation(fields: [applicationId], references: [id])
+  country            Country?            @relation(fields: [countryCode], references: [code])
+  tenantApplications TenantApplication[]
+
+  @@unique([applicationId, countryCode, code])
+  @@map("plans")
+}
+
+// Which tenant uses which application, on which plan — D15/D21
+model TenantApplication {
+  id             String    @id @default(cuid())
+  organizationId String
+  applicationId  String
+  planId         String?
+  status         String    @default("ACTIVE") // TRIAL, ACTIVE, SUSPENDED, EXPIRED, CLOSED
+  startsAt       DateTime  @default(now())
+  endsAt         DateTime?
+  limits         Json?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  application  Application  @relation(fields: [applicationId], references: [id])
+  plan         Plan?        @relation(fields: [planId], references: [id])
+
+  @@unique([organizationId, applicationId])
+  @@index([applicationId])
+  @@map("tenant_applications")
+}
+
+// Registered business responsible for transactions in one country — D13
+model LegalEntity {
+  id                 String   @id @default(cuid())
+  organizationId     String
+  countryCode        String
+  legalName          String
+  taxId              String? // GSTIN (IN) or VAT TRN (GCC)
+  businessRegNo      String? // PAN / CR number
+  licenceNo          String? // Drug licence / pharmacy licence
+  stateCode          String? // IN: GST state code, for CGST+SGST vs IGST
+  currency           String
+  financialYearStart Int      @default(1)
+  address            String?
+  isActive           Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  country      Country      @relation(fields: [countryCode], references: [code])
+  branches     Branch[]
+  sales        Sale[]
+  purchases    Purchase[]
+  vouchers     Voucher[]
+  eInvoiceConfig EInvoiceConfig?
+  eInvoices    EInvoiceDocument[]
+
+  @@unique([countryCode, taxId])
+  @@index([organizationId])
+  @@map("legal_entities")
+}
+
+// Operational scope: Region → Territory → Zone → Branch (tenant-configurable) — D14
+model Region {
+  id             String   @id @default(cuid())
+  organizationId String
+  countryCode    String
+  code           String
+  name           String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  country      Country      @relation(fields: [countryCode], references: [code])
+  territories  Territory[]
+
+  @@unique([organizationId, code])
+  @@map("regions")
+}
+
+model Territory {
+  id             String   @id @default(cuid())
+  organizationId String
+  regionId       String
+  code           String
+  name           String
+  managerUserId  String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  region       Region       @relation(fields: [regionId], references: [id], onDelete: Cascade)
+  zones        Zone[]
+
+  @@unique([organizationId, code])
+  @@index([regionId])
+  @@map("territories")
+}
+
+model Zone {
+  id             String   @id @default(cuid())
+  organizationId String
+  territoryId    String
+  code           String
+  name           String
+  managerUserId  String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  territory    Territory    @relation(fields: [territoryId], references: [id], onDelete: Cascade)
+  branches     Branch[]
+
+  @@unique([organizationId, code])
+  @@index([territoryId])
+  @@map("zones")
+}
+
+// Tables created at runtime by raw SQL (inventory-audit-service, purchase-lifecycle-service).
+// Declared here so "prisma db push" keeps them.
+
+model InventoryAudit {
+  id                     String               @id
+  auditNumber            String               @unique
+  branchId               String
+  title                  String
+  auditType              String               @default("FULL_PHYSICAL")
+  status                 String               @default("IN_PROGRESS")
+  totalProductsScanned   Int                  @default(0)
+  totalBatchesScanned    Int                  @default(0)
+  discrepantBatchesCount Int                  @default(0)
+  systemTotalQty         Int                  @default(0)
+  physicalTotalQty       Int                  @default(0)
+  varianceQty            Int                  @default(0)
+  varianceCostValue      Decimal              @default(0) @db.Decimal(14, 2)
+  varianceMrpValue       Decimal              @default(0) @db.Decimal(14, 2)
+  integrityHash          String?
+  threadStats            Json?
+  conductedById          String
+  approvedById           String?
+  reconciledAt           DateTime?
+  notes                  String?
+  createdAt              DateTime             @default(now())
+  updatedAt              DateTime             @default(now())
+  auditScope             String?              @default("FULL_PHYSICAL")
+  signatureData          Json?
+  merkleRoot             String?
+  lines                  InventoryAuditLine[]
+
+  @@index([branchId], map: "idx_audits_branchId")
+  @@index([branchId, status], map: "idx_inventory_audits_branch_status")
+  @@index([createdAt], map: "idx_inventory_audits_created_at")
+  @@map("inventory_audits")
+}
+
+model InventoryAuditLine {
+  id                String         @id
+  auditId           String
+  productId         String
+  batchId           String?
+  productName       String
+  sku               String
+  batchNumber       String?
+  rackLocation      String?
+  systemQty         Int            @default(0)
+  physicalQty       Int            @default(0)
+  varianceQty       Int            @default(0)
+  unitCost          Decimal        @default(0) @db.Decimal(12, 2)
+  unitMrp           Decimal        @default(0) @db.Decimal(12, 2)
+  varianceCost      Decimal        @default(0) @db.Decimal(12, 2)
+  varianceMrp       Decimal        @default(0) @db.Decimal(12, 2)
+  scheduleType      String?        @default("NONE")
+  expiryDate        DateTime?
+  isReconciled      Boolean        @default(false)
+  discrepancyReason String?
+  threadWorkerId    String?
+  createdAt         DateTime       @default(now())
+  abcClass          String?        @default("B")
+  audit             InventoryAudit @relation(fields: [auditId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_inventory_audit_lines_audit")
+
+  @@index([auditId], map: "idx_audit_lines_auditId")
+  @@index([auditId], map: "idx_inventory_audit_lines_audit")
+  @@index([productId], map: "idx_inventory_audit_lines_product")
+  @@map("inventory_audit_lines")
+}
+
+model PurchaseRequisition {
+  id                 String    @id @db.VarChar(64)
+  prNumber           String    @unique @map("pr_number") @db.VarChar(64)
+  branchId           String    @map("branch_id") @db.VarChar(64)
+  productId          String    @map("product_id") @db.VarChar(64)
+  productName        String    @map("product_name") @db.VarChar(255)
+  sku                String?   @db.VarChar(100)
+  unitOfMeasure      String?   @default("Strip") @map("unit_of_measure") @db.VarChar(50)
+  requiredQuantity   Int       @map("required_quantity")
+  estimatedUnitCost  Decimal?  @default(0) @map("estimated_unit_cost") @db.Decimal(12, 2)
+  totalEstimatedCost Decimal?  @default(0) @map("total_estimated_cost") @db.Decimal(12, 2)
+  requiredByDate     DateTime  @map("required_by_date") @db.Timestamptz(6)
+  reason             String?   @default("LOW_STOCK") @db.VarChar(100)
+  priority           String?   @default("NORMAL") @db.VarChar(50)
+  status             String?   @default("SUBMITTED") @db.VarChar(50)
+  requestedById      String    @map("requested_by_id") @db.VarChar(64)
+  approvedById       String?   @map("approved_by_id") @db.VarChar(64)
+  approvedAt         DateTime? @map("approved_at") @db.Timestamptz(6)
+  rejectionReason    String?   @map("rejection_reason")
+  convertedPoId      String?   @map("converted_po_id") @db.VarChar(64)
+  notes              String?
+  createdAt          DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime? @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@map("purchase_requisitions")
+}
+
+model SupplierQuotation {
+  id                       String    @id @db.VarChar(64)
+  rfqNumber                String    @map("rfq_number") @db.VarChar(64)
+  supplierId               String    @map("supplier_id") @db.VarChar(64)
+  supplierName             String    @map("supplier_name") @db.VarChar(255)
+  productId                String    @map("product_id") @db.VarChar(64)
+  productName              String    @map("product_name") @db.VarChar(255)
+  paidQuantity             Int       @map("paid_quantity")
+  freeQuantity             Int?      @default(0) @map("free_quantity")
+  basicRate                Decimal   @map("basic_rate") @db.Decimal(12, 2)
+  discountPercent          Decimal?  @default(0) @map("discount_percent") @db.Decimal(5, 2)
+  taxPercent               Decimal?  @default(0) @map("tax_percent") @db.Decimal(5, 2)
+  freightCharges           Decimal?  @default(0) @map("freight_charges") @db.Decimal(12, 2)
+  totalNetPayable          Decimal   @map("total_net_payable") @db.Decimal(12, 2)
+  effectiveLandedCost      Decimal   @map("effective_landed_cost") @db.Decimal(12, 2)
+  remainingShelfLifeMonths Int?      @default(24) @map("remaining_shelf_life_months")
+  leadTimeDays             Int?      @default(2) @map("lead_time_days")
+  creditDays               Int?      @default(30) @map("credit_days")
+  paymentTerms             String?   @default("30 Days Net") @map("payment_terms") @db.VarChar(100)
+  returnPolicy             String?   @map("return_policy") @db.VarChar(255)
+  commercialRiskScore      Int?      @default(90) @map("commercial_risk_score")
+  riskRating               String?   @default("LOW") @map("risk_rating") @db.VarChar(50)
+  isRecommended            Boolean?  @default(false) @map("is_recommended")
+  status                   String?   @default("RECEIVED") @db.VarChar(50)
+  createdAt                DateTime? @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("supplier_quotations")
+}
+
+// ─── Phase 2: versioned tax engine (workbook §5, G4/G5/G9) ─────────────────
+// One row per country + tax category + version. Never edited after use:
+// a rate change = new version with a new effectiveFrom; the old row gets effectiveTo.
+model TaxRule {
+  id            String    @id @default(cuid())
+  countryCode   String
+  regime        String // GST (IN) or VAT (OM, BH, SA)
+  taxCategory   String // IN: GST_0, GST_5, GST_12, GST_18, GST_28, GST_40, GST_EXEMPT. GCC: VAT_STANDARD, VAT_ZERO, VAT_EXEMPT
+  rate          Decimal   @db.Decimal(6, 3)
+  /// { "intra": [{ "code": "CGST", "rate": 2.5 }, { "code": "SGST", "rate": 2.5 }], "inter": [{ "code": "IGST", "rate": 5 }] }
+  components    Json
+  effectiveFrom DateTime
+  effectiveTo   DateTime?
+  version       Int       @default(1)
+  source        String? // law / notification reference
+  approvedBy    String? // local reviewer (D22); null = not yet signed off
+  approvedAt    DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  country  Country              @relation(fields: [countryCode], references: [code])
+  taxLines TransactionTaxLine[]
+
+  @@unique([countryCode, taxCategory, version])
+  @@index([countryCode, taxCategory, effectiveFrom])
+  @@map("tax_rules")
+}
+
+// Tax actually charged, one row per line + component. Written once at posting time,
+// keeps the rule used, so reports never change when rules change later.
+model TransactionTaxLine {
+  id             String   @id @default(cuid())
+  organizationId String
+  branchId       String?
+  legalEntityId  String?
+  txnType        String // SALE, SALE_RETURN, PURCHASE, PURCHASE_RETURN
+  txnId          String
+  txnDate        DateTime
+  lineNo         Int
+  productId      String?
+  component      String // CGST, SGST, IGST, VAT
+  taxableAmount  Decimal  @db.Decimal(14, 3)
+  rate           Decimal  @db.Decimal(6, 3)
+  amount         Decimal  @db.Decimal(14, 3)
+  currency       String
+  taxRuleId      String?
+  taxCategory    String?
+  createdAt      DateTime @default(now())
+
+  taxRule TaxRule? @relation(fields: [taxRuleId], references: [id])
+
+  @@index([txnType, txnId])
+  @@index([organizationId, txnDate])
+  @@index([taxRuleId])
+  @@map("transaction_tax_lines")
+}
+
+// Exchange rates for consolidated (cross-country) reporting. 1 fromCurrency = rate toCurrency.
+model FxRate {
+  id           String   @id @default(cuid())
+  fromCurrency String
+  toCurrency   String
+  rate         Decimal  @db.Decimal(18, 8)
+  rateDate     DateTime @db.Date
+  source       String
+  createdAt    DateTime @default(now())
+
+  @@unique([fromCurrency, toCurrency, rateDate])
+  @@index([fromCurrency, toCurrency, rateDate])
+  @@map("fx_rates")
+}
+
+// ── Phase 3: chemist onboarding (workbook §4.2) ──────────────────────────────
+// One case per chemist application. Platform-level (no tenant yet), so not under RLS;
+// only platform admins read it. organizationId is set once the case is provisioned.
+model OnboardingCase {
+  id                 String    @id @default(cuid())
+  caseNo             String    @unique // ONB-IN-000001
+  applicationCode    String    @default("PHARMACY")
+  countryCode        String
+  status             String    @default("DRAFT") // DRAFT, SUBMITTED, UNDER_REVIEW, ACTION_REQUIRED, APPROVED, PROVISIONING, ACTIVE, SUSPENDED, CLOSED
+  isPilot            Boolean   @default(false) // may be provisioned before the country is launched (D22 pilot)
+  orgType            String    @default("SINGLE_STORE") // SINGLE_STORE, CHAIN, HOSPITAL_PHARMACY
+  shopName           String
+  storeCode          String
+  legalName          String
+  ownerName          String?
+  contactEmail       String
+  contactPhone       String?
+  adminName          String
+  adminEmail         String
+  adminPhone         String?
+  taxId              String? // GSTIN / VAT no.
+  businessRegNo      String? // PAN / CR no.
+  licenceNo          String? // drug / pharmacy licence no.
+  stateCode          String? // IN: GST state code
+  registeredAddress  String?
+  operatingAddress   String?
+  city               String?
+  state              String?
+  postalCode         String?
+  planCode           String    @default("BASIC")
+  details            Json? // extra country-specific answers
+  reviewerNote       String?
+  ownerAcceptedAt    DateTime?
+  ownerAcceptedBy    String?
+  organizationId     String?
+  createdById        String?
+  submittedAt        DateTime?
+  reviewedAt         DateTime?
+  reviewedById       String?
+  approvedAt         DateTime?
+  approvedById       String?
+  provisionedAt      DateTime?
+  activatedAt        DateTime?
+  closedAt           DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  country      Country              @relation(fields: [countryCode], references: [code])
+  organization Organization?        @relation(fields: [organizationId], references: [id], onDelete: SetNull)
+  documents    OnboardingDocument[]
+  events       OnboardingEvent[]
+
+  @@index([countryCode, status])
+  @@index([status])
+  @@index([organizationId])
+  @@map("onboarding_cases")
+}
+
+model OnboardingDocument {
+  id           String    @id @default(cuid())
+  caseId       String
+  docType      String // DRUG_LICENCE, GST_CERTIFICATE, CR_CERTIFICATE, ...
+  fileName     String
+  storagePath  String // relative to ONBOARDING_STORAGE_DIR
+  mimeType     String
+  sizeBytes    Int
+  sha256       String
+  documentNo   String?
+  expiresAt    DateTime?
+  status       String    @default("PENDING") // PENDING, ACCEPTED, REJECTED
+  reviewNote   String?
+  reviewedById String?
+  reviewedAt   DateTime?
+  uploadedById String?
+  createdAt    DateTime  @default(now())
+
+  case OnboardingCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@index([caseId])
+  @@map("onboarding_documents")
+}
+
+model OnboardingEvent {
+  id         String   @id @default(cuid())
+  caseId     String
+  action     String // CREATE, UPDATE, SUBMIT, START_REVIEW, ..., DOC_UPLOAD, DOC_REVIEW, OWNER_ACCEPT
+  fromStatus String?
+  toStatus   String?
+  note       String?
+  actorId    String?
+  createdAt  DateTime @default(now())
+
+  case OnboardingCase @relation(fields: [caseId], references: [id], onDelete: Cascade)
+
+  @@index([caseId])
+  @@map("onboarding_events")
+}
+
+// ── Phase 4: e-invoicing (ZATCA Fatoora for SA, IRP for IN; OM/BH not mandated yet) ──
+// One config per legal entity. Secrets are stored encrypted (AES-256-GCM, EINVOICE_SECRET_KEY).
+model EInvoiceConfig {
+  id                  String    @id @default(cuid())
+  organizationId      String
+  legalEntityId       String    @unique
+  provider            String // ZATCA, IRP
+  environment         String    @default("SANDBOX") // SANDBOX (developer portal), SIMULATION, PRODUCTION
+  enabled             Boolean   @default(false)
+  status              String    @default("NOT_STARTED") // NOT_STARTED, KEYS_READY, COMPLIANCE_CSID, COMPLIANCE_PASSED, ONBOARDED, ERROR
+  // ZATCA (EGS unit)
+  egsSerial           String? // 1-<solution>|2-<model>|3-<serial>
+  invoiceTypes        String    @default("1100") // 1xxx standard, x1xx simplified
+  privateKeyEnc       String?
+  csrPem              String?
+  complianceRequestId String?
+  complianceToken     String?
+  complianceSecretEnc String?
+  productionToken     String?
+  productionSecretEnc String?
+  icv                 Int       @default(0) // invoice counter value
+  lastInvoiceHash     String? // PIH for the next invoice
+  // India IRP (NIC direct API)
+  irpBaseUrl          String?
+  irpClientId         String?
+  irpClientSecretEnc  String?
+  irpUsername         String?
+  irpPasswordEnc      String?
+  irpGstin            String?
+  irpPublicKeyPem     String? // NIC e-invoice public key (from the IRP portal)
+  aatoAbove5Cr        Boolean   @default(false) // e-invoice mandatory only above Rs 5 crore AATO, B2B
+  lastError           String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  legalEntity LegalEntity @relation(fields: [legalEntityId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@map("einvoice_configs")
+}
+
+model EInvoiceDocument {
+  id             String    @id @default(cuid())
+  organizationId String
+  legalEntityId  String?
+  saleId         String
+  docType        String    @default("INVOICE") // INVOICE, CREDIT_NOTE
+  sourceId       String // sale id (INVOICE) or sale return id (CREDIT_NOTE)
+  countryCode    String
+  provider       String // ZATCA, IRP, NONE
+  invoiceKind    String // SIMPLIFIED (B2C), STANDARD (B2B)
+  status         String // NOT_REQUIRED, NOT_CONFIGURED, PENDING, REPORTED, CLEARED, ACCEPTED_WITH_WARNINGS, REJECTED, FAILED
+  uuid           String?
+  icv            Int?
+  previousHash   String?
+  invoiceHash    String?
+  qrPayload      String? // base64 TLV (SA) or signed QR (IN) printed on the invoice
+  payload        String? // signed UBL XML (SA) / IRP JSON (IN)
+  irn            String?
+  ackNo          String?
+  ackDate        DateTime?
+  response       Json?
+  attempts       Int       @default(0)
+  lastError      String?
+  submittedAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  legalEntity LegalEntity? @relation(fields: [legalEntityId], references: [id])
+
+  @@unique([docType, sourceId])
+  @@index([saleId])
+  @@index([organizationId, status])
+  @@map("einvoice_documents")
+}
+
+// ─── Phase 6: more applications on the shared platform (workbook §3, §13–14) ───
+
+/// Server-to-server key for one registered application (SmartMart AI, ETP, ...).
+/// Only the SHA-256 hash is stored; the key is shown once when it is created.
+model AppApiKey {
+  id            String    @id @default(cuid())
+  applicationId String
+  name          String
+  keyPrefix     String    @unique // first 12 chars, shown in the console
+  keyHash       String    @unique
+  scopes        String[]  @default(["heartbeat", "sso", "entitlements", "audit"])
+  isActive      Boolean   @default(true)
+  lastUsedAt    DateTime?
+  createdById   String?
+  revokedAt     DateTime?
+  createdAt     DateTime  @default(now())
+
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@index([applicationId])
+  @@map("app_api_keys")
+}
+
+/// One-time code that carries a signed-in platform user into another application (60 s, single use).
+model AppLaunchTicket {
+  id             String    @id @default(cuid())
+  applicationId  String
+  userId         String
+  organizationId String?
+  codeHash       String    @unique
+  expiresAt      DateTime
+  usedAt         DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([expiresAt])
+  @@map("app_launch_tickets")
+}
+
+/// Per-user role inside one application. Org admins get ADMIN without a row.
+model UserApplicationAccess {
+  id             String   @id @default(cuid())
+  userId         String
+  applicationId  String
+  organizationId String?
+  role           String   @default("USER") // ADMIN, MANAGER, USER, VIEWER
+  isActive       Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([userId, applicationId])
+  @@index([organizationId, applicationId])
+  @@map("user_application_access")
+}
+
+// ─── Phase 7: scale (enterprise SSO, disaster recovery) ───
+
+/// Enterprise single sign-on for one tenant (OpenID Connect: Azure AD / Entra, Google Workspace, Okta, ...).
+model TenantSsoConfig {
+  id                 String    @id @default(cuid())
+  organizationId     String    @unique
+  protocol           String    @default("OIDC")
+  issuer             String
+  clientId           String
+  clientSecretSealed String // sealed with EINVOICE_SECRET_KEY (src/lib/einvoice/secret-box.ts)
+  allowedDomains     String[]
+  enforceSso         Boolean   @default(false) // true = password login refused for this tenant's users
+  isActive           Boolean   @default(true)
+  lastLoginAt        DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  @@map("tenant_sso_configs")
+}
+
+/// One-time ticket from the SSO callback to the NextAuth "enterprise-sso" provider (60 s, single use).
+model SsoLoginTicket {
+  id             String    @id @default(cuid())
+  userId         String
+  organizationId String
+  ticketHash     String    @unique
+  expiresAt      DateTime
+  usedAt         DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([expiresAt])
+  @@map("sso_login_tickets")
+}
+
+/// Result of a backup, restore test or load test (workbook §20 exit gate: load + recovery tests pass).
+model DrTestRun {
+  id            String    @id @default(cuid())
+  kind          String // BACKUP, RESTORE_TEST, LOAD_TEST
+  status        String // RUNNING, PASSED, FAILED
+  startedAt     DateTime  @default(now())
+  finishedAt    DateTime?
+  durationMs    Int?
+  backupFile    String?
+  sizeBytes     BigInt?
+  tablesChecked Int?
+  details       Json?
+  triggeredBy   String?
+
+  @@index([kind, startedAt])
+  @@map("dr_test_runs")
 }

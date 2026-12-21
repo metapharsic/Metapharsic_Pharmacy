@@ -131,7 +131,7 @@ type RxFixture = { id: string; branchId: string } | null
 function makeState(overrides: Record<string, unknown> = {}) {
   const batches = [makeBatch()]
   return {
-    branch: { id: 'branch-A', code: 'A', invoicePrefix: 'INV', invoiceCounter: 1 },
+    branch: { id: 'branch-A', code: 'A', invoicePrefix: 'INV', invoiceCounter: 1, organizationId: 'org-A' },
     product: makeProduct(),
     inventory: {
       id: 'inv-1',

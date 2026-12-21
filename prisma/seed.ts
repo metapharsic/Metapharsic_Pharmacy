@@ -32,12 +32,13 @@ if (fs.existsSync(envLocalPath)) {
 import { seedDoctors } from './seeds/doctors'
 import { seedHsnCodes } from './seeds/hsn-codes'
 import { seedInventoryAndBatches } from './seeds/inventory'
-import { seedOrganization } from './seeds/organization'
+import { seedOrganization, seedSaasControlPlane } from './seeds/organization'
 import { seedParties } from './seeds/parties'
 import { seedPermissions } from './seeds/permissions'
 import { seedProducts } from './seeds/products'
 import { seedRoles } from './seeds/roles'
 import { seedSettings } from './seeds/settings'
+import { seedTaxRules } from './seeds/tax-rules'
 import { seedUsers } from './seeds/users'
 
 const prisma = new PrismaClient()
@@ -75,16 +76,20 @@ async function main() {
   console.log('🩺 Seeding prescribing doctors...')
   await seedDoctors(prisma)
 
+  console.log('🌐 Seeding SaaS control plane (apps, countries, legal entities)...')
+  await seedSaasControlPlane(prisma)
+
+  console.log('🧾 Seeding tax rules (versioned) and FX pegs...')
+  await seedTaxRules(prisma)
+
   console.log('🔒 Verifying multi-tenant integrity across all entities...')
-  const [uRes, pRes, cRes, sRes, cuRes, dRes] = await Promise.all([
-    prisma.user.updateMany({ where: { organizationId: null }, data: { organizationId: 'default-org' } }),
-    prisma.product.updateMany({ where: { organizationId: null }, data: { organizationId: 'default-org' } }),
-    prisma.category.updateMany({ where: { organizationId: null }, data: { organizationId: 'default-org' } }),
-    prisma.supplier.updateMany({ where: { organizationId: null }, data: { organizationId: 'default-org' } }),
-    prisma.customer.updateMany({ where: { organizationId: null }, data: { organizationId: 'default-org' } }),
-    prisma.doctor.updateMany({ where: { organizationId: null }, data: { organizationId: 'default-org' } }),
-  ])
-  const fixedCount = uRes.count + pRes.count + cRes.count + sRes.count + cuRes.count + dRes.count
+  // Product/Category/Supplier/Customer/Doctor.organizationId are NOT NULL since Phase 1
+  // (legacy NULLs are backfilled by prisma/rls/tenant-rls.sql STEP A before db push).
+  const uRes = await prisma.user.updateMany({
+    where: { organizationId: null },
+    data: { organizationId: 'default-org' },
+  })
+  const fixedCount = uRes.count
   if (fixedCount > 0) {
     console.log(`  ✓ Scoped ${fixedCount} orphaned/unscoped records to default-org`)
   } else {

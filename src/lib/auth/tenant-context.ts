@@ -1,6 +1,7 @@
 import { getServerSession } from 'next-auth'
 
 import prisma from '@/lib/db/prisma'
+import { getManagedBranchIds } from '@/lib/organization/territory-structure-service'
 import { authOptions } from './auth-config'
 import { getSession } from './auth-helpers'
 
@@ -10,6 +11,8 @@ export interface TenantContext {
   branchId: string | null
   isSuperAdmin: boolean
   orgBranchIds: string[]
+  /** True when the user is a territory/zone manager limited to the branches they manage. */
+  territoryLimited?: boolean
 }
 
 /**
@@ -74,7 +77,19 @@ export async function getTenantContext(req?: Request): Promise<TenantContext | n
     where: { organizationId, isActive: true },
     select: { id: true },
   })
-  const orgBranchIds = branches.map((b) => b.id)
+  let orgBranchIds = branches.map((b) => b.id)
+  let territoryLimited = false
+
+  // Territory / zone managers see only the branches of the zones they manage.
+  // Owners, admins and super admins keep the whole organization.
+  const roles: string[] = session.user.roles ?? []
+  if (!isSuperAdmin && !roles.some((r) => ['owner', 'admin', 'super_admin'].includes(r))) {
+    const managed = await getManagedBranchIds(session.user.id, organizationId)
+    if (managed) {
+      orgBranchIds = orgBranchIds.filter((id) => managed.includes(id))
+      territoryLimited = true
+    }
+  }
 
   if (branchId && !orgBranchIds.includes(branchId)) {
     branchId = null
@@ -86,6 +101,7 @@ export async function getTenantContext(req?: Request): Promise<TenantContext | n
     branchId,
     isSuperAdmin,
     orgBranchIds,
+    territoryLimited,
   }
 }
 
@@ -133,6 +149,9 @@ export async function resolveBranchScopeForOrg(
 ): Promise<string | string[]> {
   if (requestedBranchId) {
     await assertBranchBelongsToOrg(requestedBranchId, tenant.organizationId)
+    if (tenant.territoryLimited && !tenant.orgBranchIds.includes(requestedBranchId)) {
+      throw new Error(`Forbidden: Branch '${requestedBranchId}' is outside your territory`)
+    }
     return requestedBranchId
   }
   if (tenant.branchId) {
@@ -140,3 +159,7 @@ export async function resolveBranchScopeForOrg(
   }
   return tenant.orgBranchIds
 }
+
+
+// Dependency-free guard, re-exported here for convenience
+export { requireOrgId } from './require-org-id'

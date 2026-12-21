@@ -49,7 +49,7 @@ describe('GET /api/categories', () => {
   })
 
   it('returns the category list', async () => {
-    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1' })
+    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1', organizationId: 'org-1' })
     mockedGetCategories.mockResolvedValueOnce([{ id: 'cat-1', name: 'Tablets' }])
     const res = await GET(makeReq('http://localhost/api/categories'))
     expect(res.status).toBe(200)
@@ -59,7 +59,7 @@ describe('GET /api/categories', () => {
   })
 
   it('returns the tree when tree=true', async () => {
-    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1' })
+    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1', organizationId: 'org-1' })
     mockedGetCategoryTree.mockResolvedValueOnce([{ id: 'cat-1', children: [] }])
     const res = await GET(makeReq('http://localhost/api/categories?tree=true'))
     const body = await res.json()
@@ -68,7 +68,7 @@ describe('GET /api/categories', () => {
   })
 
   it('applies isActive filter from query params', async () => {
-    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1' })
+    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1', organizationId: 'org-1' })
     mockedGetCategories.mockResolvedValueOnce([])
     await GET(makeReq('http://localhost/api/categories?isActive=true'))
     expect(mockedGetCategories).toHaveBeenCalledWith(expect.objectContaining({ isActive: true }))
@@ -93,7 +93,7 @@ describe('POST /api/categories', () => {
   })
 
   it('returns 400 for an invalid body', async () => {
-    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1' })
+    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1', organizationId: 'org-1' })
     const res = await POST(
       makeReq('http://localhost/api/categories', {
         method: 'POST',
@@ -107,8 +107,8 @@ describe('POST /api/categories', () => {
   })
 
   it('returns 409 when the slug is already in use', async () => {
-    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1' })
-    mockedGetCategoryBySlug.mockResolvedValueOnce({ id: 'existing', slug: 'tablets' })
+    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1', organizationId: 'org-1' })
+    mockedGetCategoryBySlug.mockResolvedValueOnce({ id: 'existing', slug: 'tablets', organizationId: 'org-1' })
     const res = await POST(
       makeReq('http://localhost/api/categories', {
         method: 'POST',
@@ -120,7 +120,7 @@ describe('POST /api/categories', () => {
   })
 
   it('creates a category and returns 201', async () => {
-    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1' })
+    mockedRequirePermission.mockResolvedValueOnce({ id: 'u1', organizationId: 'org-1' })
     mockedGetCategoryBySlug.mockResolvedValueOnce(null)
     mockedCreateCategory.mockResolvedValueOnce({ id: 'cat-1', name: 'Tablets', slug: 'tablets' })
     const res = await POST(

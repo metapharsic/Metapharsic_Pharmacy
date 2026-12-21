@@ -64,7 +64,7 @@ import {
 } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
 import { useToast } from '@/lib/hooks/use-toast'
-import { computeItemPricing, computeSaleTotals, round2 } from '@/lib/sales/pricing'
+import { computeItemPricing, computeSaleTotals, previewLineRates, round2, type BranchMoneyContext } from '@/lib/sales/pricing'
 import type { PosSettings } from '@/lib/settings/settings-service'
 import {
   playBarcodeScanSound,
@@ -115,6 +115,8 @@ interface PosBranch {
   id: string
   name: string
   code: string | null
+  /** Phase 4: currency decimals + VAT rate of the branch's legal entity (null = India GST). */
+  money?: BranchMoneyContext | null
 }
 
 export interface PosBatchItem {
@@ -608,26 +610,28 @@ export function PosClient({ user, branches, initialConfig }: PosClientProps) {
   }, [cart])
 
   // ─── Pricing preview ───────────────────────────────────────
+  const money = useMemo(() => branches.find((b) => b.id === branchId)?.money ?? null, [branches, branchId])
   const pricing = useMemo(() => {
-    const lines = cart.map((line) =>
-      computeItemPricing({
+    const lines = cart.map((line) => {
+      const rates = previewLineRates(line, money)
+      return computeItemPricing({
         quantity: line.quantity,
         mrp: line.mrp,
         gstRate: line.gstRate,
-        cgstRate: line.cgstRate,
-        sgstRate: line.sgstRate,
-        igstRate: line.igstRate,
+        ...rates,
         isGstExempt: line.isGstExempt,
         discountPercent: line.discountPercent,
         taxInclusive: config.taxInclusive,
+        decimals: money?.decimals,
       })
-    )
+    })
     const totals = computeSaleTotals(lines, {
       taxInclusive: config.taxInclusive,
-      roundOffTotal: config.roundOffTotal,
+      roundOffTotal: config.roundOffTotal && (money?.roundOff ?? true),
+      decimals: money?.decimals,
     })
     return { lines, totals }
-  }, [cart, config.roundOffTotal, config.taxInclusive])
+  }, [cart, config.roundOffTotal, config.taxInclusive, money])
 
   const received = useMemo(
     () => payments.reduce((s, p) => (p.method === CREDIT ? s : s + (p.amount || 0)), 0),

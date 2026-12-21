@@ -1,4 +1,4 @@
-import { Package, ShieldAlert, Truck, Camera } from 'lucide-react'
+import { Package, ShieldAlert, Truck, Camera, Globe2 } from 'lucide-react'
 import type { Metadata } from 'next'
 import Link from 'next/link'
 
@@ -9,6 +9,12 @@ import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/ca
 export const metadata: Metadata = { title: 'Reports & Analytics Hub | PharmaCare' }
 
 const specializedReports = [
+  {
+    title: 'Consolidated Sales & Profit (multi-country)',
+    description: 'By country, legal entity, territory, zone or branch, with FX-converted totals',
+    href: '/reports/consolidated',
+    icon: Globe2,
+  },
   {
     title: 'Daily Stock Position & Valuation',
     description: 'Batches, current stock balances, and FEFO expiry risk',

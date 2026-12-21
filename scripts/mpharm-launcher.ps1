@@ -333,11 +333,46 @@ function Invoke-LoggedCommand {
     $prevPref = $ErrorActionPreference
     $ErrorActionPreference = "Continue"
     try {
-        & cmd.exe /c "$Command 2>&1" | Tee-Object -FilePath $traceFile -Append
+        # Out-Host shows the output live and keeps it out of the return value,
+        # so callers receive only the exit code.
+        & cmd.exe /c "$Command 2>&1" | Tee-Object -FilePath $traceFile -Append | Out-Host
         return $LASTEXITCODE
     } finally {
         $ErrorActionPreference = $prevPref
     }
+}
+
+# Schema + tenant lock + tax rule sync: when schema.prisma, tenant-rls.sql or seeds/tax-rules.ts changed
+# since the last successful sync, add new tables/columns (never drops data: db push refuses
+# destructive changes without --accept-data-loss), regenerate the Prisma client and re-apply
+# the row-level security policies. Then force a fresh build so the app uses the new client.
+$schemaFile = Join-Path $RootDir "prisma\schema.prisma"
+$rlsFile = Join-Path $RootDir "prisma\rls\tenant-rls.sql"
+$taxSeedFile = Join-Path $RootDir "prisma\seeds\tax-rules.ts"
+$schemaFlag = Join-Path $RootDir "prisma\.last_schema_sync"
+$needsSchemaSync = $true
+if (Test-Path $schemaFlag) {
+    $syncTime = (Get-Item $schemaFlag).LastWriteTime
+    $newest = @($schemaFile, $rlsFile, $taxSeedFile) | Where-Object { Test-Path $_ } | ForEach-Object { (Get-Item $_).LastWriteTime } | Sort-Object -Descending | Select-Object -First 1
+    if ($newest -and $newest -le $syncTime) { $needsSchemaSync = $false }
+}
+if ($needsSchemaSync) {
+    Log-Message "Schema or tenant lock changed. Syncing database (add-only), Prisma client and RLS policies..." "UPDATE" ([ConsoleColor]::Yellow)
+    $pushCode = Invoke-LoggedCommand -Command "npx prisma db push --skip-generate"
+    $genCode = Invoke-LoggedCommand -Command "npx prisma generate"
+    $rlsCode = 0
+    if (Test-Path $rlsFile) {
+        $rlsCode = Invoke-LoggedCommand -Command "npx prisma db execute --file prisma\rls\tenant-rls.sql --schema prisma\schema.prisma"
+    }
+    # Countries, apps, plans, versioned tax rules, FX pegs, backfills (idempotent, no demo data)
+    $saasCode = Invoke-LoggedCommand -Command "npm run db:sync-saas"
+    if ($pushCode -eq 0 -and $genCode -eq 0 -and $rlsCode -eq 0 -and $saasCode -eq 0) {
+        Set-Content -Path $schemaFlag -Value (Get-Date).ToString("o") -ErrorAction SilentlyContinue
+        Log-Message "Database schema, Prisma client and tenant lock are in sync." "OK" ([ConsoleColor]::Green)
+    } else {
+        Log-Message "Schema sync incomplete (push=$pushCode generate=$genCode rls=$rlsCode saas=$saasCode). See trace log. App will still start." "WARN" ([ConsoleColor]::Yellow)
+    }
+    if (-not $Dev) { $needsRebuild = $true }
 }
 
 if ($Rebuild -or $needsRebuild -or (-not $hasBuild -and -not $Dev)) {
@@ -390,10 +425,14 @@ try {
 $exitCode = 0
 try {
     Ensure-PortAvailable -TargetPort $Port
+    $serverStart = Get-Date
     $exitCode = Invoke-LoggedCommand -Command $launchCmd
+    $uptimeSeconds = ((Get-Date) - $serverStart).TotalSeconds
 
-    # Self-healing clean rebuild if production bundle was invalid or missing modules
-    if ($exitCode -ne 0 -and $hasBuild -and -not $Dev) {
+    # Self-healing clean rebuild if production bundle was invalid or missing modules.
+    # Only when the server died right after launch: a later exit is a normal stop
+    # (MPharm-Stop.bat kills the process, which also gives a non-zero exit code).
+    if ($exitCode -ne 0 -and $hasBuild -and -not $Dev -and $uptimeSeconds -lt 30) {
         Log-Message "Production bundle experienced runtime module errors. Initiating self-healing clean rebuild..." "RECOVERY" ([ConsoleColor]::Yellow)
         Remove-Item -Path $nextDir -Recurse -Force -ErrorAction SilentlyContinue
         $rebuildCode = Invoke-LoggedCommand -Command "npm run build"

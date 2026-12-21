@@ -69,13 +69,7 @@ export async function seedDoctors(prisma: PrismaClient) {
       where: {
         OR: [
           { name: doc.name, organizationId: 'default-org' },
-          { name: doc.name, organizationId: null },
-          ...(doc.regNumber
-            ? [
-                { regNumber: doc.regNumber, organizationId: 'default-org' },
-                { regNumber: doc.regNumber, organizationId: null },
-              ]
-            : []),
+          ...(doc.regNumber ? [{ regNumber: doc.regNumber, organizationId: 'default-org' }] : []),
         ],
       },
     })

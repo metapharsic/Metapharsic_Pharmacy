@@ -7,6 +7,9 @@ const cache = typeof reactCache === 'function' ? reactCache : (<T extends (...ar
 import type { PermissionCode } from '@/lib/constants/permissions'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import prisma from '@/lib/db/prisma'
+import { refreshTenantDbRoutes } from '@/lib/db/tenant-db-router'
+import { bindRequestTenant } from '@/lib/db/tenant-scope'
+import { noteUserActivity } from '@/lib/platform/app-heartbeat-service'
 
 import { authOptions } from './auth-config'
 import { SUPPORT_MODE_COOKIE, verifySupportContext } from './support-session'
@@ -71,6 +74,14 @@ export const getSession = cache(async (): Promise<Session | null> => {
       // Non-request context (e.g. unit tests without Next.js cookies())
     }
   }
+
+  // Row-level security: every later query in this request runs for this
+  // organization only. Platform super admins (outside support mode) stay unscoped.
+  // Dedicated tenant databases (Phase 7): know where this tenant's data lives (cached 30 s).
+  await refreshTenantDbRoutes(prisma).catch(() => null)
+  bindRequestTenant(session.user.isSuperAdmin ? null : session.user.organizationId)
+  // Live "logged-in users" count for the owner console (throttled, never throws)
+  void noteUserActivity(user.id)
 
   return session
 })

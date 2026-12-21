@@ -20,6 +20,7 @@ import { z } from 'zod'
 
 import prisma from '@/lib/db/prisma'
 import { postGstTransactionForPurchase } from '@/lib/finance/gst-service'
+import { rebuildPurchaseTaxLines } from '@/lib/tax/tax-rule-service'
 
 // ─── Error Classes ──────────────────────────────────────────
 
@@ -788,6 +789,9 @@ export async function provisionPurchaseBill(
     } catch (auditErr) {
       console.warn('[PurchaseAudit] Audit log creation warning:', auditErr)
     }
+
+    // Phase 2 tax engine: input tax by component (CGST/SGST, IGST or VAT)
+    await rebuildPurchaseTaxLines(tx, purchase.id)
 
     return {
       success: true,

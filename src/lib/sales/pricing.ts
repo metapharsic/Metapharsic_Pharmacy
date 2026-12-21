@@ -5,19 +5,27 @@
 // rates). Client input never carries a price, tax or discount
 // amount — see `createSale` in sales-service.ts.
 //
-// Money rule: every computed amount is rounded to 2 decimals with
-// `round2` at the LINE level before being summed. Rounding is
+// Money rule: every computed amount is rounded to the currency's
+// decimals (2; OMR/BHD 3 — Phase 4) at the LINE level before being summed. Rounding is
 // applied once per line, never twice to the same value.
 //
-// GST: intra-state by default — tax split = cgst + sgst from the
-// product's stored rates (`igstPercent` is 0). State-level interstate
-// GST requires branch/organization state resolution which is out of
-// this phase's scope (documented limitation).
+// Tax rates come from the Phase 2 tax engine (src/lib/tax): CGST+SGST
+// for intra-state, IGST for inter-state, VAT for GCC. The engine falls
+// back to the product's stored GST rates when no rule applies.
 // ─────────────────────────────────────────────────────────────
 
 /** Round a money value to 2 decimals. */
 export function round2(n: number): number {
   return Math.round((n + Number.EPSILON) * 100) / 100
+}
+
+/**
+ * Round a money value to the currency's minor unit (Phase 4): INR/SAR = 2, OMR/BHD = 3.
+ * Half away from zero, same as round2 for 2 decimals.
+ */
+export function roundTo(n: number, decimals = 2): number {
+  const f = 10 ** decimals
+  return (Math.sign(n) * Math.round((Math.abs(n) + Number.EPSILON) * f)) / f
 }
 
 export interface PricingProductInput {
@@ -27,6 +35,8 @@ export interface PricingProductInput {
   sgstRate: number
   igstRate: number
   isGstExempt: boolean
+  /** GCC VAT rate from the tax engine (Phase 2). India lines leave it 0. */
+  vatRate?: number
 }
 
 export interface ItemPricingInput extends PricingProductInput {
@@ -37,6 +47,8 @@ export interface ItemPricingInput extends PricingProductInput {
   taxInclusive: boolean
   /** Optional override unit price (e.g. PTR for Retailers, Cost Price for Stockists). */
   customUnitPrice?: number
+  /** Currency minor-unit decimals (Phase 4): 2 by default, 3 for OMR/BHD. */
+  decimals?: number
 }
 
 export interface ItemPricingRow {
@@ -51,11 +63,13 @@ export interface ItemPricingRow {
   cgstPercent: number
   sgstPercent: number
   igstPercent: number
+  vatPercent: number
   /** Base value on which GST is computed. */
   taxableAmount: number
   cgstAmount: number
   sgstAmount: number
   igstAmount: number
+  vatAmount: number
   taxAmount: number
   /** Final line total including GST. */
   totalAmount: number
@@ -65,6 +79,8 @@ export interface SaleTotalsOptions {
   taxInclusive: boolean
   /** `pos.round_off_total` — round the invoice total to the nearest rupee. */
   roundOffTotal: boolean
+  /** Currency minor-unit decimals (Phase 4): 2 by default, 3 for OMR/BHD. */
+  decimals?: number
 }
 
 export interface SaleTotals {
@@ -75,6 +91,7 @@ export interface SaleTotals {
   cgstAmount: number
   sgstAmount: number
   igstAmount: number
+  vatAmount: number
   taxAmount: number
   /** Final invoice total (after optional round-off). */
   totalAmount: number
@@ -88,19 +105,21 @@ export interface SaleTotals {
  * Price a single cart line. Pure — no database access.
  */
 export function computeItemPricing(input: ItemPricingInput): ItemPricingRow {
+  const r = (n: number) => roundTo(n, input.decimals ?? 2)
   const quantity = input.quantity
-  const unitPrice = round2(input.customUnitPrice ?? input.mrp)
-  const grossAmount = round2(unitPrice * quantity)
+  const unitPrice = r(input.customUnitPrice ?? input.mrp)
+  const grossAmount = r(unitPrice * quantity)
 
   const discountPercent = input.discountPercent ?? 0
-  const discountAmount = round2((grossAmount * discountPercent) / 100)
-  const lineAmount = round2(grossAmount - discountAmount)
+  const discountAmount = r((grossAmount * discountPercent) / 100)
+  const lineAmount = r(grossAmount - discountAmount)
 
   const exempt = input.isGstExempt
   const cgstPercent = exempt ? 0 : input.cgstRate
   const sgstPercent = exempt ? 0 : input.sgstRate
   const igstPercent = exempt ? 0 : input.igstRate
-  const taxPercent = exempt ? 0 : input.cgstRate + input.sgstRate + input.igstRate
+  const vatPercent = exempt ? 0 : input.vatRate ?? 0
+  const taxPercent = exempt ? 0 : input.cgstRate + input.sgstRate + input.igstRate + vatPercent
 
   if (exempt || taxPercent === 0) {
     return {
@@ -114,22 +133,25 @@ export function computeItemPricing(input: ItemPricingInput): ItemPricingRow {
       cgstPercent,
       sgstPercent,
       igstPercent,
-      taxableAmount: round2(lineAmount),
+      vatPercent,
+      taxableAmount: r(lineAmount),
       cgstAmount: 0,
       sgstAmount: 0,
       igstAmount: 0,
+      vatAmount: 0,
       taxAmount: 0,
-      totalAmount: round2(lineAmount),
+      totalAmount: r(lineAmount),
     }
   }
 
   if (input.taxInclusive) {
     // MRP includes GST. Back out the taxable base and the embedded tax.
-    const taxableAmount = round2(lineAmount / (1 + taxPercent / 100))
-    const cgstAmount = round2((taxableAmount * cgstPercent) / 100)
-    const sgstAmount = round2((taxableAmount * sgstPercent) / 100)
-    const igstAmount = round2((taxableAmount * igstPercent) / 100)
-    const taxAmount = round2(cgstAmount + sgstAmount + igstAmount)
+    const taxableAmount = r(lineAmount / (1 + taxPercent / 100))
+    const cgstAmount = r((taxableAmount * cgstPercent) / 100)
+    const sgstAmount = r((taxableAmount * sgstPercent) / 100)
+    const igstAmount = r((taxableAmount * igstPercent) / 100)
+    const vatAmount = r((taxableAmount * vatPercent) / 100)
+    const taxAmount = r(cgstAmount + sgstAmount + igstAmount + vatAmount)
     return {
       quantity,
       unitPrice,
@@ -141,21 +163,24 @@ export function computeItemPricing(input: ItemPricingInput): ItemPricingRow {
       cgstPercent,
       sgstPercent,
       igstPercent,
+      vatPercent,
       taxableAmount,
       cgstAmount,
       sgstAmount,
       igstAmount,
+      vatAmount,
       taxAmount,
-      totalAmount: round2(lineAmount),
+      totalAmount: r(lineAmount),
     }
   }
 
   // GST exclusive (default): tax is added on top of the discounted value.
-  const taxableAmount = round2(lineAmount)
-  const cgstAmount = round2((taxableAmount * cgstPercent) / 100)
-  const sgstAmount = round2((taxableAmount * sgstPercent) / 100)
-  const igstAmount = round2((taxableAmount * igstPercent) / 100)
-  const taxAmount = round2(cgstAmount + sgstAmount + igstAmount)
+  const taxableAmount = r(lineAmount)
+  const cgstAmount = r((taxableAmount * cgstPercent) / 100)
+  const sgstAmount = r((taxableAmount * sgstPercent) / 100)
+  const igstAmount = r((taxableAmount * igstPercent) / 100)
+  const vatAmount = r((taxableAmount * vatPercent) / 100)
+  const taxAmount = r(cgstAmount + sgstAmount + igstAmount + vatAmount)
   return {
     quantity,
     unitPrice,
@@ -167,12 +192,14 @@ export function computeItemPricing(input: ItemPricingInput): ItemPricingRow {
     cgstPercent,
     sgstPercent,
     igstPercent,
+    vatPercent,
     taxableAmount,
     cgstAmount,
     sgstAmount,
     igstAmount,
+    vatAmount,
     taxAmount,
-    totalAmount: round2(taxableAmount + taxAmount),
+    totalAmount: r(taxableAmount + taxAmount),
   }
 }
 
@@ -186,18 +213,20 @@ export function computeItemPricing(input: ItemPricingInput): ItemPricingRow {
  * adjustment transparent.
  */
 export function computeSaleTotals(lines: ItemPricingRow[], opts: SaleTotalsOptions): SaleTotals {
-  const subtotal = round2(lines.reduce((s, l) => s + l.grossAmount, 0))
-  const discountAmount = round2(lines.reduce((s, l) => s + l.discountAmount, 0))
-  const cgstAmount = round2(lines.reduce((s, l) => s + l.cgstAmount, 0))
-  const sgstAmount = round2(lines.reduce((s, l) => s + l.sgstAmount, 0))
-  const igstAmount = round2(lines.reduce((s, l) => s + l.igstAmount, 0))
-  const taxAmount = round2(lines.reduce((s, l) => s + l.taxAmount, 0))
-  const rawTotalAmount = round2(lines.reduce((s, l) => s + l.totalAmount, 0))
+  const r = (n: number) => roundTo(n, opts.decimals ?? 2)
+  const subtotal = r(lines.reduce((s, l) => s + l.grossAmount, 0))
+  const discountAmount = r(lines.reduce((s, l) => s + l.discountAmount, 0))
+  const cgstAmount = r(lines.reduce((s, l) => s + l.cgstAmount, 0))
+  const sgstAmount = r(lines.reduce((s, l) => s + l.sgstAmount, 0))
+  const igstAmount = r(lines.reduce((s, l) => s + l.igstAmount, 0))
+  const vatAmount = r(lines.reduce((s, l) => s + (l.vatAmount ?? 0), 0))
+  const taxAmount = r(lines.reduce((s, l) => s + l.taxAmount, 0))
+  const rawTotalAmount = r(lines.reduce((s, l) => s + l.totalAmount, 0))
 
   const discountPercent = subtotal > 0 ? round2((discountAmount / subtotal) * 100) : 0
 
   const totalAmount = opts.roundOffTotal ? Math.round(rawTotalAmount) : rawTotalAmount
-  const roundOffDifference = round2(totalAmount - rawTotalAmount)
+  const roundOffDifference = roundTo(totalAmount - rawTotalAmount, opts.decimals ?? 2)
 
   return {
     subtotal,
@@ -206,6 +235,7 @@ export function computeSaleTotals(lines: ItemPricingRow[], opts: SaleTotalsOptio
     cgstAmount,
     sgstAmount,
     igstAmount,
+    vatAmount,
     taxAmount,
     totalAmount,
     rawTotalAmount,
@@ -386,4 +416,30 @@ export function computeSaleProfit(sale: {
     purchaseCostComplete,
     purchaseUnpricedUnits: totalUnpricedUnits,
   }
+}
+
+/**
+ * Phase 4 — what the POS screen needs to preview a bill the same way the server posts it:
+ * country, regime, currency decimals, the VAT standard rate in force, and whether the
+ * whole-unit round-off applies (India only).
+ */
+export interface BranchMoneyContext {
+  countryCode: string
+  regime: 'GST' | 'VAT'
+  currency: string
+  decimals: number
+  vatStandardRate: number
+  roundOff: boolean
+}
+
+/** Rates for a POS preview line. GST keeps the product's own split; GCC uses the VAT rule. */
+export function previewLineRates(
+  line: { gstRate: number; cgstRate: number; sgstRate: number; igstRate: number; isGstExempt: boolean; vatZeroRated?: boolean },
+  ctx?: BranchMoneyContext | null
+): { cgstRate: number; sgstRate: number; igstRate: number; vatRate: number } {
+  if (!ctx || ctx.regime === 'GST') {
+    return { cgstRate: line.cgstRate, sgstRate: line.sgstRate, igstRate: line.igstRate, vatRate: 0 }
+  }
+  const zero = line.isGstExempt || line.vatZeroRated || !line.gstRate
+  return { cgstRate: 0, sgstRate: 0, igstRate: 0, vatRate: zero ? 0 : ctx.vatStandardRate }
 }

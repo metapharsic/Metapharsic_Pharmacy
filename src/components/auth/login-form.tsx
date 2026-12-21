@@ -89,6 +89,7 @@ export function LoginForm() {
       GoogleEmailNotVerified: 'Your Google account email is not verified.',
       OAuthAccountNotLinked: 'This email is linked to another sign-in method.',
       AccessDenied: 'Google sign-in was denied or unauthorized.',
+      UseCompanySso: 'Your company uses single sign-on. Use "Sign in with company SSO".',
     }
     toast.error(messages[err] || 'Unable to sign in with Google. Please try again.')
   }, [searchParams])
@@ -562,6 +563,13 @@ export function LoginForm() {
                 <Mail className="h-4 w-4 text-teal-600" />
                 <span>Sign in with Gmail OTP Code</span>
               </Button>
+
+              <a
+                href="/login/sso"
+                className="w-full text-center text-xs font-medium text-teal-700 dark:text-teal-400 hover:underline"
+              >
+                Sign in with company SSO
+              </a>
 
               <div className="flex items-center justify-between w-full text-[11px] text-muted-foreground pt-1">
                 <div className="flex items-center gap-1">

@@ -114,13 +114,14 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const user = await requireAuth()
-    if (!user.isSuperAdmin && !user.organizationId) {
+    // Customers are tenant-owned (organizationId NOT NULL): super-admins must act inside an org too.
+    if (!user.organizationId) {
       return NextResponse.json(
         { success: false, error: { code: 'FORBIDDEN', message: 'Organization scope required' } },
         { status: 403 }
       )
     }
-    const orgId = user.organizationId ?? null
+    const orgId: string = user.organizationId
     const body: unknown = await req.json()
     const parsed = quickCustomerSchema.parse(body)
 
@@ -128,7 +129,7 @@ export async function POST(req: NextRequest) {
     let existing = await prisma.customer.findFirst({
       where: {
         phone: parsed.phone.trim(),
-        ...(orgId ? { organizationId: orgId } : {}),
+        organizationId: orgId,
       },
     })
 

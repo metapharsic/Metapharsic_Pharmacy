@@ -121,6 +121,7 @@ describe('Customer API Routes', () => {
     })
 
     it('creates customer with 201', async () => {
+      mockedPermission.mockResolvedValueOnce({ id: 'user-1', organizationId: 'org-1', permissions: ['customers:create'] })
       mockedCustomer.createCustomer.mockResolvedValue({
         id: 'cust-new',
         name: 'New Patient',

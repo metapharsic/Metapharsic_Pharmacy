@@ -2,6 +2,7 @@ import type { NextRequest } from 'next/server'
 import { NextResponse } from 'next/server'
 
 import { requirePermission } from '@/lib/auth/auth-helpers'
+import { requireOrgId } from '@/lib/auth/require-org-id'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { commitScannedInventory } from '@/lib/scanner/auto-inventory-service'
 import type { CommitInventoryScanInput } from '@/lib/scanner/strip-scanner-types'
@@ -26,7 +27,7 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    const result = await commitScannedInventory(body, user.id)
+    const result = await commitScannedInventory(body, user.id, requireOrgId(user))
 
     return NextResponse.json({
       success: true,
