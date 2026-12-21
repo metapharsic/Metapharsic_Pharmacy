@@ -283,8 +283,19 @@ export function buildAuthOptions(
           throw new Error(`Account temporarily locked by IAM security rules. Try again in ${remMinutes} minute(s).`)
         }
 
-        // Two-Factor Authentication (MFA) temporarily bypassed for chemist admins and staff
-        // if (user.mfaEnabled) { ... }
+        // Two-factor authentication, enforced here as well as in /api/login-threads: this
+        // endpoint can be called directly, so the login page check alone is not enough.
+        // Email-code (OTP) login stays available to users who lost their authenticator.
+        if (user.mfaEnabled) {
+          const mfaCode = credentials.mfaCode?.trim()
+          // next-auth serialises a missing value as the string "undefined"
+          if (!mfaCode || mfaCode === 'undefined') {
+            throw new Error('Two-factor authentication code required')
+          }
+          if (!user.totpSecret || !verifyTotp(mfaCode, user.totpSecret)) {
+            throw new Error('Invalid 6-digit authentication code. Please check your authenticator app.')
+          }
+        }
 
         // Reset failed login count and update last login
         await prisma.user.update({
