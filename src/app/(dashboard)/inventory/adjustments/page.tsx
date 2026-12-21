@@ -109,7 +109,7 @@ export default async function StockAdjustmentsPage() {
       <AdjustmentsView
         initialRows={initialRows}
         initialPagination={firstPage.pagination}
-        initialBranchId={defaultBranchId}
+        initialBranchId={defaultBranchId ?? null}
         initialSummary={firstPage.summary}
         canAdjust={canAdjust}
         canApprove={canApprove}

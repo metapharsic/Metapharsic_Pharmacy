@@ -196,8 +196,22 @@ export async function listAllOrganizations() {
     if (activeBranchesCount === 0) healthScore -= 15
     healthScore = Math.max(0, Math.min(100, healthScore))
 
-    const userQuotaPercent = org.maxUsers > 0 ? Math.min(100, Math.round((totalUsersCount / org.maxUsers) * 100)) : 0
-    const branchQuotaPercent = org.maxBranches > 0 ? Math.min(100, Math.round((activeBranchesCount / org.maxBranches) * 100)) : 0
+    const planLimits: Record<string, { maxUsers: number; maxBranches: number }> = {
+      TRIAL: { maxUsers: 5, maxBranches: 1 },
+      BASIC: { maxUsers: 10, maxBranches: 2 },
+      STARTER: { maxUsers: 10, maxBranches: 2 },
+      PRO: { maxUsers: 25, maxBranches: 5 },
+      GROWTH: { maxUsers: 25, maxBranches: 5 },
+      ENTERPRISE: { maxUsers: 100, maxBranches: 25 },
+    }
+    const defaultLimits = planLimits[(org.subscriptionPlan || 'PRO').toUpperCase()] ?? { maxUsers: 25, maxBranches: 5 }
+    const settingMaxUsers = Number(org.settings.find((s) => s.key === 'LICENSE_MAX_USERS')?.value)
+    const settingMaxBranches = Number(org.settings.find((s) => s.key === 'LICENSE_MAX_BRANCHES')?.value)
+    const maxUsers = Number.isFinite(settingMaxUsers) && settingMaxUsers > 0 ? settingMaxUsers : defaultLimits.maxUsers
+    const maxBranches = Number.isFinite(settingMaxBranches) && settingMaxBranches > 0 ? settingMaxBranches : defaultLimits.maxBranches
+
+    const userQuotaPercent = maxUsers > 0 ? Math.min(100, Math.round((totalUsersCount / maxUsers) * 100)) : 0
+    const branchQuotaPercent = maxBranches > 0 ? Math.min(100, Math.round((activeBranchesCount / maxBranches) * 100)) : 0
 
     const healthScorecard: ChemistHealthScorecard = {
       activeUsersCount,
@@ -218,6 +232,8 @@ export async function listAllOrganizations() {
 
     return {
       ...org,
+      maxUsers,
+      maxBranches,
       healthScorecard,
     }
   })

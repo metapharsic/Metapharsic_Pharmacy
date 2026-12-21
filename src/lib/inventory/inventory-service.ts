@@ -205,7 +205,6 @@ export async function getInventory(
     status?: string
     sortBy?: 'product' | 'totalQuantity' | 'availableQuantity' | 'updatedAt'
     sortOrder?: 'asc' | 'desc'
-    organizationId?: string
   } = {}
 ): Promise<InventoryListResult> {
   const {

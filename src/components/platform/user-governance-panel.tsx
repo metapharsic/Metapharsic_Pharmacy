@@ -208,7 +208,7 @@ export function UserGovernancePanel() {
   const [govIpRestriction, setGovIpRestriction] = useState(false)
   const [savingGovernance, setSavingGovernance] = useState(false)
   const [revealedPasswords, setRevealedPasswords] = useState<Record<string, boolean>>({})
-  const [mfaQrUser, setMfaQrUser] = useState<GovernanceUser | null>(null)
+  const [mfaQrUser, setMfaQrUser] = useState<UserItem | null>(null)
 
   const fetchUsers = async () => {
     try {
@@ -1982,7 +1982,7 @@ export function UserGovernancePanel() {
               <span className="font-semibold text-foreground">
                 {mfaQrUser?.name || mfaQrUser?.email}
               </span>
-              {mfaQrUser?.organizationName ? ` (${mfaQrUser.organizationName})` : ''}.
+              {mfaQrUser?.organization?.name ? ` (${mfaQrUser.organization.name})` : ''}.
             </DialogDescription>
           </DialogHeader>
           {mfaQrUser && (

@@ -111,7 +111,7 @@ export function LoginForm() {
   }
 
   const handleOpenEmailOtp = () => {
-    const typedEmail = watch('email')?.trim()
+    const typedEmail = getValues('email')?.trim()
     if (typedEmail && typedEmail.includes('@')) {
       setGmailOtpEmail(typedEmail)
     }

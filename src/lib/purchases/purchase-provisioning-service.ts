@@ -159,15 +159,16 @@ export interface ProvisionPurchaseResult {
 export interface ProvisioningTxClient {
   supplier: {
     create?: (args: { data: Record<string, unknown> }) => Promise<{ id: string; outstandingBalance?: number }>
-    findFirst?: (args: { where: Record<string, unknown> }) => Promise<{ id: string; outstandingBalance?: number } | null>
+    findUnique?: (args: { where: Record<string, unknown>; select?: Record<string, unknown> }) => Promise<{ id: string; organizationId?: string | null; outstandingBalance?: number } | null>
+    findFirst?: (args: { where: Record<string, unknown> }) => Promise<{ id: string; organizationId?: string | null; outstandingBalance?: number } | null>
     update: (args: { where: Record<string, unknown>; data: Record<string, unknown> }) => Promise<{ id: string; outstandingBalance?: number }>
   }
   hsnCode?: {
     upsert?: (args: Record<string, unknown>) => Promise<unknown>
   }
   product?: {
-    findUnique?: (args: { where: Record<string, unknown> }) => Promise<{ id: string; name?: string; tabsPerStrip?: number | null } | null>
-    findFirst?: (args: { where: Record<string, unknown> }) => Promise<{ id: string; name?: string; tabsPerStrip?: number | null } | null>
+    findUnique?: (args: { where: Record<string, unknown> }) => Promise<{ id: string; name?: string; organizationId?: string | null; tabsPerStrip?: number | null } | null>
+    findFirst?: (args: { where: Record<string, unknown> }) => Promise<{ id: string; name?: string; organizationId?: string | null; tabsPerStrip?: number | null } | null>
     create?: (args: { data: Record<string, unknown> }) => Promise<{ id: string }>
     update?: (args: { where: Record<string, unknown>; data: Record<string, unknown> }) => Promise<unknown>
   }

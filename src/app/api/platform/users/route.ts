@@ -1058,7 +1058,7 @@ export async function POST(req: Request) {
 
       await prisma.$transaction(async (tx) => {
         await tx.userRole.deleteMany({ where: { userId } })
-        await tx.userSession.deleteMany({ where: { userId } }).catch(() => {})
+        await tx.session.deleteMany({ where: { userId } }).catch(() => {})
         await tx.systemSetting.deleteMany({
           where: {
             category: { in: ['USER_GOVERNANCE', 'SUPERADMIN_CREDENTIAL_VAULT'] },

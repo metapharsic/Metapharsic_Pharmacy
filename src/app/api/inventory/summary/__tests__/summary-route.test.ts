@@ -70,6 +70,6 @@ describe('GET /api/inventory/summary', () => {
     expect(body.success).toBe(true)
     expect(body.data.totalSkus).toBe(42)
     expect(body.data.valuationAtMrp).toBe(62000)
-    expect(mockedGetInventorySummary).toHaveBeenCalledWith('br-1')
+    expect(mockedGetInventorySummary).toHaveBeenCalledWith('br-1', undefined, '__NO_ACCESS__')
   })
 })

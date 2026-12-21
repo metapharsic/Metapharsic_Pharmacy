@@ -117,7 +117,7 @@ export default async function InventoryMovementsPage({
       <MovementsView
         initialRows={initialRows}
         initialPagination={firstPage.pagination}
-        initialBranchId={defaultBranchId}
+        initialBranchId={defaultBranchId ?? null}
       />
     </div>
   )

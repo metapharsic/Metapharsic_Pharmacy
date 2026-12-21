@@ -286,7 +286,7 @@ export default function PlatformSuperAdminPage() {
   const handleOpenResetChemistPassword = (org: OrganizationItem) => {
     const primaryAdmin = org.ownerUser || (org.users && org.users[0]) || null
     if (!primaryAdmin) {
-      toast.error({ title: 'No Personnel Found', description: 'No admin user is registered for this chemist shop yet.' })
+      toast.error('No Personnel Found', 'No admin user is registered for this chemist shop yet.')
       return
     }
     setTargetResetUser({
@@ -346,10 +346,7 @@ export default function PlatformSuperAdminPage() {
     e.preventDefault()
     if (!supportTargetOrg) return
     if (supportReason.trim().length < 5) {
-      toast.error({
-        title: 'Audit Reason Required',
-        description: 'Please enter at least 5 characters explaining why you are entering Support View.',
-      })
+      toast.error('Audit Reason Required', 'Please enter at least 5 characters explaining why you are entering Support View.')
       return
     }
     setEnteringSupport(true)
@@ -368,16 +365,10 @@ export default function PlatformSuperAdminPage() {
       if (!res.ok || !json.success) {
         throw new Error(json.error || 'Failed to enter Support View')
       }
-      toast.success({
-        title: 'Audited Support View Activated',
-        description: `Scoping session to ${supportTargetOrg.name}.`,
-      })
+      toast.success('Audited Support View Activated', `Scoping session to ${supportTargetOrg.name}.`)
       window.location.href = '/'
     } catch (err) {
-      toast.error({
-        title: 'Support View Failed',
-        description: err instanceof Error ? err.message : 'Unable to start support view',
-      })
+      toast.error('Support View Failed', err instanceof Error ? err.message : 'Unable to start support view')
     } finally {
       setEnteringSupport(false)
     }
