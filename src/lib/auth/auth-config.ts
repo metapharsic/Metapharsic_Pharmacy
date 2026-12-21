@@ -15,6 +15,7 @@ const authUserInclude = {
   branch: {
     include: {
       organization: true,
+      legalEntity: { select: { countryCode: true, currency: true } },
     },
   },
   userRoles: {
@@ -71,8 +72,24 @@ async function buildAuthenticatedUserPayload(user: any) {
     // Fallback to org country
   }
 
-  if (userTerritory === 'IN' && org?.country) {
-    userTerritory = resolveTerritoryCode(org.country)
+  // Currency/tax country follows where the user actually sells: the legal entity of
+  // their branch first, then the tenant's only legal-entity country, then org.country.
+  // (Before: org.country, default "India", won → Gulf branches showed INR and vice versa.)
+  const branchCountry: string | null = user.branch?.legalEntity?.countryCode ?? null
+  if (branchCountry) {
+    userTerritory = resolveTerritoryCode(branchCountry)
+  } else if (userTerritory === 'IN' && org?.id) {
+    try {
+      const countries = await prisma.legalEntity.findMany({
+        where: { organizationId: org.id, isActive: true },
+        select: { countryCode: true },
+        distinct: ['countryCode'],
+      })
+      if (countries.length === 1) userTerritory = resolveTerritoryCode(countries[0].countryCode)
+      else if (org.country) userTerritory = resolveTerritoryCode(org.country)
+    } catch {
+      if (org.country) userTerritory = resolveTerritoryCode(org.country)
+    }
   }
 
   const orgPayload = org
