@@ -741,6 +741,7 @@ model SaleItem {
   itemBatches SaleItemBatch[]
   returnItems SaleReturnItem[]
 
+  @@index([saleId])
   @@map("sale_items")
 }
 
@@ -754,6 +755,7 @@ model SaleItemBatch {
   saleItem SaleItem @relation(fields: [saleItemId], references: [id], onDelete: Cascade)
   batch    Batch    @relation(fields: [batchId], references: [id])
 
+  @@index([saleItemId])
   @@map("sale_item_batches")
 }
 
@@ -774,6 +776,7 @@ model Payment {
   customer Customer? @relation(fields: [customerId], references: [id])
   supplier Supplier? @relation(fields: [supplierId], references: [id])
 
+  @@index([saleId])
   @@map("payments")
 }
 
@@ -1001,6 +1004,7 @@ model SaleReturn {
   items      SaleReturnItem[]
   creditNote CreditNote?
 
+  @@index([saleId])
   @@map("sale_returns")
 }
 
@@ -1025,6 +1029,8 @@ model SaleReturnItem {
   saleReturn SaleReturn @relation(fields: [saleReturnId], references: [id], onDelete: Cascade)
   saleItem   SaleItem   @relation(fields: [saleItemId], references: [id])
 
+  @@index([saleReturnId])
+  @@index([saleItemId])
   @@map("sale_return_items")
 }
 
@@ -1486,6 +1492,7 @@ model ScheduleH1Register {
   @@index([dispensedDate])
   @@index([doctorRegNo])
   @@index([patientPhone])
+  @@index([saleId])
   @@map("schedule_h1_register")
 }
 

@@ -47,7 +47,7 @@
   },
   "overrides": [
     {
-      "files": ["**/*.test.ts", "**/__tests__/**/*.ts"],
+      "files": ["**/*.test.ts", "**/__tests__/**/*.ts", "scripts/**/*.ts"],
       "parserOptions": { "project": "./tsconfig.eslint.json" }
     }
   ],

@@ -30,15 +30,15 @@ export interface TablePlan {
 
 const q = (id: string) => `"${id.replace(/"/g, '""')}"`
 
-function models(): readonly Model[] {
+export function models(): readonly Model[] {
   return Prisma.dmmf.datamodel.models
 }
 
-function col(f: Field): string {
+export function col(f: Field): string {
   return (f as Field & { dbName?: string | null }).dbName ?? f.name
 }
 
-function tableOf(m: Model): string {
+export function tableOf(m: Model): string {
   return m.dbName ?? m.name
 }
 
@@ -52,7 +52,7 @@ function pkOf(m: Model): string[] {
 }
 
 /** Foreign keys held by this model: [fk column(s)] → parent model + referenced column(s). */
-function fksOf(m: Model) {
+export function fksOf(m: Model) {
   const byName = new Map(m.fields.map((f) => [f.name, f]))
   return m.fields
     .filter((f) => f.kind === 'object' && (f.relationFromFields?.length ?? 0) > 0)
@@ -80,7 +80,11 @@ export function buildTenantCopyPlan(): TablePlan[] {
   for (const m of all) {
     if (m.name === 'Organization') continue
     const f = m.fields.find((x) => x.name === 'organizationId' && x.kind === 'scalar')
-    if (f) where.set(m.name, { scope: 'ORG_COLUMN', where: `(t.${q(col(f))} = $1 OR t.${q(col(f))} IS NULL)` })
+    if (f)
+      where.set(m.name, {
+        scope: 'ORG_COLUMN',
+        where: `(t.${q(col(f))} = $1 OR t.${q(col(f))} IS NULL)`,
+      })
   }
   // Children: any model with a foreign key to a tenant model (fixed point).
   let changed = true
@@ -93,11 +97,17 @@ export function buildTenantCopyPlan(): TablePlan[] {
       const conds = parents.map((fk) => {
         const p = byName.get(fk.parent)!
         const sub = `SELECT ${fk.to.map((c) => `t.${q(c)}`).join(', ')} FROM ${q(tableOf(p))} t WHERE ${where.get(fk.parent)!.where}`
-        const lhs = fk.from.length === 1 ? `c.${q(fk.from[0])}` : `(${fk.from.map((c) => `c.${q(c)}`).join(', ')})`
+        const lhs =
+          fk.from.length === 1
+            ? `c.${q(fk.from[0])}`
+            : `(${fk.from.map((c) => `c.${q(c)}`).join(', ')})`
         return `${lhs} IN (${sub})`
       })
       // Rename the outer alias to c so nested subqueries can reuse t.
-      where.set(m.name, { scope: 'CHILD', where: `EXISTS (SELECT 1 FROM ${q(tableOf(m))} c WHERE c.ctid = t.ctid AND (${conds.join(' OR ')}))` })
+      where.set(m.name, {
+        scope: 'CHILD',
+        where: `EXISTS (SELECT 1 FROM ${q(tableOf(m))} c WHERE c.ctid = t.ctid AND (${conds.join(' OR ')}))`,
+      })
       changed = true
     }
   }
@@ -135,19 +145,60 @@ export function buildTenantCopyPlan(): TablePlan[] {
  * The dedicated DB keeps a read-only mirror of the ones business rows point to.
  */
 export const CONTROL_PLANE_MODELS = [
-  'User', 'Account', 'Session', 'VerificationToken', 'PasswordResetToken', 'PasswordHistory',
-  'Role', 'Permission', 'RolePermission', 'UserRole',
-  'Organization', 'OrganizationSetting', 'Branch', 'LegalEntity', 'Region', 'Territory', 'Zone',
-  'AuditLog', 'SystemSetting', 'Notification', 'NotificationPreference',
-  'Application', 'Country', 'Plan', 'TenantApplication', 'TaxRule', 'FxRate',
-  'OnboardingCase', 'OnboardingDocument', 'OnboardingEvent',
-  'AppApiKey', 'AppLaunchTicket', 'UserApplicationAccess', 'TenantSsoConfig', 'SsoLoginTicket', 'DrTestRun',
+  'User',
+  'Account',
+  'Session',
+  'VerificationToken',
+  'PasswordResetToken',
+  'PasswordHistory',
+  'Role',
+  'Permission',
+  'RolePermission',
+  'UserRole',
+  'Organization',
+  'OrganizationSetting',
+  'Branch',
+  'LegalEntity',
+  'Region',
+  'Territory',
+  'Zone',
+  'AuditLog',
+  'SystemSetting',
+  'Notification',
+  'NotificationPreference',
+  'Application',
+  'Country',
+  'Plan',
+  'TenantApplication',
+  'TaxRule',
+  'FxRate',
+  'OnboardingCase',
+  'OnboardingDocument',
+  'OnboardingEvent',
+  'AppApiKey',
+  'AppLaunchTicket',
+  'UserApplicationAccess',
+  'TenantSsoConfig',
+  'SsoLoginTicket',
+  'DrTestRun',
 ] as const
 
 /** Mirror into the dedicated DB (shared → dedicated, parents first) so business foreign keys resolve. */
 export const MIRROR_MODELS = [
-  'Country', 'Organization', 'LegalEntity', 'Region', 'Territory', 'Zone', 'Branch',
-  'Role', 'Permission', 'RolePermission', 'User', 'UserRole', 'OrganizationSetting', 'TaxRule',
+  'Country',
+  'Organization',
+  'LegalEntity',
+  'Region',
+  'Territory',
+  'Zone',
+  'Branch',
+  'Role',
+  'Permission',
+  'RolePermission',
+  'User',
+  'UserRole',
+  'OrganizationSetting',
+  'TaxRule',
 ] as const
 
 export const delegateName = (model: string) => model.charAt(0).toLowerCase() + model.slice(1)
@@ -156,7 +207,12 @@ export const delegateName = (model: string) => model.charAt(0).toLowerCase() + m
 
 const BATCH = 500
 
-async function readRows(src: PrismaClient, plan: TablePlan, orgId: string, offset: number): Promise<unknown[]> {
+async function readRows(
+  src: PrismaClient,
+  plan: TablePlan,
+  orgId: string,
+  offset: number
+): Promise<unknown[]> {
   const orderBy = plan.pk.length ? plan.pk.map((c) => `t.${q(c)}`).join(', ') : 't.ctid'
   const rows = await src.$queryRawUnsafe<{ j: unknown }[]>(
     `SELECT row_to_json(t) AS j FROM ${q(plan.table)} t WHERE ${plan.where.includes('$1') ? plan.where : `${plan.where} AND $1::text IS NOT NULL`} ORDER BY ${orderBy} LIMIT ${BATCH} OFFSET ${offset}`,
@@ -174,7 +230,12 @@ function insertSql(plan: TablePlan, mode: 'insert' | 'upsert'): string {
   return `${base} ON CONFLICT (${plan.pk.map(q).join(', ')}) DO UPDATE SET ${updatable.map((c) => `${q(c)} = EXCLUDED.${q(c)}`).join(', ')}`
 }
 
-async function writeRows(dst: PrismaClient, plan: TablePlan, rows: unknown[], mode: 'insert' | 'upsert'): Promise<unknown[]> {
+async function writeRows(
+  dst: PrismaClient,
+  plan: TablePlan,
+  rows: unknown[],
+  mode: 'insert' | 'upsert'
+): Promise<unknown[]> {
   const sql = insertSql(plan, mode)
   try {
     await dst.$executeRawUnsafe(sql, JSON.stringify(rows))
@@ -205,7 +266,11 @@ export async function copyTenantRows(
   src: PrismaClient,
   dst: PrismaClient,
   orgId: string,
-  opts: { models?: readonly string[]; mode?: 'insert' | 'upsert'; onTable?: (r: CopyResult) => void } = {}
+  opts: {
+    models?: readonly string[]
+    mode?: 'insert' | 'upsert'
+    onTable?: (r: CopyResult) => void
+  } = {}
 ): Promise<CopyResult[]> {
   const only = opts.models ? new Set(opts.models) : null
   const plan = buildTenantCopyPlan().filter((p) => !only || only.has(p.model))
@@ -242,14 +307,31 @@ export interface VerifyRow {
 }
 
 /** Row counts: tenant rows in the source vs all rows in the target. */
-export async function verifyTenantCopy(src: PrismaClient, dst: PrismaClient, orgId: string, models?: readonly string[]): Promise<VerifyRow[]> {
+export async function verifyTenantCopy(
+  src: PrismaClient,
+  dst: PrismaClient,
+  orgId: string,
+  models?: readonly string[]
+): Promise<VerifyRow[]> {
   const only = models ? new Set(models) : null
   const out: VerifyRow[] = []
   for (const p of buildTenantCopyPlan().filter((x) => !only || only.has(x.model))) {
     const w = p.where.includes('$1') ? p.where : `${p.where} AND $1::text IS NOT NULL`
-    const [s] = await src.$queryRawUnsafe<{ n: bigint }[]>(`SELECT count(*) AS n FROM ${q(p.table)} t WHERE ${w}`, orgId)
-    const [d] = await dst.$queryRawUnsafe<{ n: bigint }[]>(`SELECT count(*) AS n FROM ${q(p.table)} t WHERE ${w}`, orgId)
-    out.push({ table: p.table, scope: p.scope, source: Number(s.n), target: Number(d.n), ok: Number(s.n) === Number(d.n) })
+    const [s] = await src.$queryRawUnsafe<{ n: bigint }[]>(
+      `SELECT count(*) AS n FROM ${q(p.table)} t WHERE ${w}`,
+      orgId
+    )
+    const [d] = await dst.$queryRawUnsafe<{ n: bigint }[]>(
+      `SELECT count(*) AS n FROM ${q(p.table)} t WHERE ${w}`,
+      orgId
+    )
+    out.push({
+      table: p.table,
+      scope: p.scope,
+      source: Number(s.n),
+      target: Number(d.n),
+      ok: Number(s.n) === Number(d.n),
+    })
   }
   return out
 }

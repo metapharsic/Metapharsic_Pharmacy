@@ -75,7 +75,7 @@
 
 ## 4. Chemist Onboarding + SuperAdmin Gap Analysis (22 December 2026)
 
-Code read at commit `cb91ed7`. Found by reading code. Not clicked on live site. C1–C6 fixed and on live 22 Dec 2026. L1–L3 fixed and on live 22 Dec 2026. L6, L11, S1, S2, S3 fixed in code, not on live yet. The rest is open.
+Code read at commit `cb91ed7`. Found by reading code. Not clicked on live site. C1–C6 fixed and on live 22 Dec 2026. L1–L3 fixed and on live 22 Dec 2026. L6, L11, S1, S2, S3 fixed and on live 22 Dec 2026. The rest is open.
 
 ### 4.1 Critical (fix first)
 
@@ -97,24 +97,24 @@ Code read at commit `cb91ed7`. Found by reading code. Not clicked on live site. 
 | L3  | Suspend does not kick out logged-in users                | Status is checked only at login. Session lasts up to 30 days. **FIXED 22 Dec 2026 and on live.** Checked on every request (`lib/auth/account-access.ts`); open screens are sent to login within 1 minute. Forgot-password no longer switches a deactivated user back on.                                                  |
 | L4  | Shop is open before "Activate"                           | Create tenant sets org ACTIVE, so login works before owner acceptance and go-live.                                                                                                                                                                                                                                        |
 | L5  | Failed "Create tenant" gets stuck                        | Steps are not one transaction. Fail half way = shop row stays, retry says "store code already in use".                                                                                                                                                                                                                    |
-| L6  | Turn on Geo-fencing = every shop locked out              | Compares "SULTANATE OF OMAN" with code "OM". Never match. SuperAdmin not affected. **FIXED 22 Dec 2026 in code, not on live.** Name is turned into code first. Unknown country is not blocked. Gate checks only the shop's registered country, not where the person sits.                                                 |
+| L6  | Turn on Geo-fencing = every shop locked out              | Compares "SULTANATE OF OMAN" with code "OM". Never match. SuperAdmin not affected. **FIXED 22 Dec 2026 and on live.** Name is turned into code first. Unknown country is not blocked. Gate checks only the shop's registered country, not where the person sits.                                                          |
 | L7  | Two side doors skip onboarding                           | "Onboard Chemist Shop" button and Users tab make live shop with no documents, no review, no country launch check.                                                                                                                                                                                                         |
 | L8  | Document checks stop at approval                         | Document can be rejected or expire after approval, "Create tenant" still works.                                                                                                                                                                                                                                           |
 | L9  | Plan limits only shown                                   | User and branch limits are not enforced on create.                                                                                                                                                                                                                                                                        |
 | L10 | Same person can create, submit, approve                  | No second-person check.                                                                                                                                                                                                                                                                                                   |
-| L11 | Recording payment or making licence key sets shop ACTIVE | Suspended or closed shop comes back by itself. **FIXED 22 Dec 2026 in code, not on live.** Payment on a suspended shop adds the days but shop stays suspended. Closed shop refuses payment and activate.                                                                                                                  |
+| L11 | Recording payment or making licence key sets shop ACTIVE | Suspended or closed shop comes back by itself. **FIXED 22 Dec 2026 and on live.** Payment on a suspended shop adds the days but shop stays suspended. Closed shop refuses payment and activate.                                                                                                                           |
 
 ### 4.3 Sync problems
 
-| #   | Two places that disagree                                                                                                                                                                                                                               |
-| --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| S1  | Suspend / activate in Shops tab changes org only. Onboarding case and app subscription keep old status. **FIXED 22 Dec 2026 in code, not on live.** All `/platform` changes go through `lib/platform/tenant-subscription-service.ts`, one transaction. |
-| S2  | Payment, licence key, +365 days change org expiry only. App subscription end date stays old, so Owner Console shows wrong renewals. **FIXED 22 Dec 2026 in code, not on live.** Same service.                                                          |
-| S3  | Plan change in Shops tab does not change app plan. Revenue number wrong. **FIXED 22 Dec 2026 in code, not on live.** Plan row follows shop plan and country. Old mismatches stay until next change. Connect apps panel still changes the app only.     |
-| S4  | Edit shop country / GSTIN / licence does not update legal entity. Tax keeps old value.                                                                                                                                                                 |
-| S5  | Users tab "new entity" makes no legal entity and no subscription. Shop missing from revenue and country counts.                                                                                                                                        |
-| S6  | "Online now" has two meanings: Owner Console uses last activity, Monitoring and Geo tab use last login.                                                                                                                                                |
-| S7  | Create tenant writes zone name into branch State ("Oman", "India"). Real state from form lost on branch, and this goes into e-invoice and GST reports.                                                                                                 |
+| #   | Two places that disagree                                                                                                                                                                                                                      |
+| --- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| S1  | Suspend / activate in Shops tab changes org only. Onboarding case and app subscription keep old status. **FIXED 22 Dec 2026 and on live.** All `/platform` changes go through `lib/platform/tenant-subscription-service.ts`, one transaction. |
+| S2  | Payment, licence key, +365 days change org expiry only. App subscription end date stays old, so Owner Console shows wrong renewals. **FIXED 22 Dec 2026 and on live.** Same service.                                                          |
+| S3  | Plan change in Shops tab does not change app plan. Revenue number wrong. **FIXED 22 Dec 2026 and on live.** Plan row follows shop plan and country. Old mismatches stay until next change. Connect apps panel still changes the app only.     |
+| S4  | Edit shop country / GSTIN / licence does not update legal entity. Tax keeps old value.                                                                                                                                                        |
+| S5  | Users tab "new entity" makes no legal entity and no subscription. Shop missing from revenue and country counts.                                                                                                                               |
+| S6  | "Online now" has two meanings: Owner Console uses last activity, Monitoring and Geo tab use last login.                                                                                                                                       |
+| S7  | Create tenant writes zone name into branch State ("Oman", "India"). Real state from form lost on branch, and this goes into e-invoice and GST reports.                                                                                        |
 
 ### 4.4 On screen but not real / not working
 
@@ -145,7 +145,7 @@ Code read at commit `cb91ed7`. Found by reading code. Not clicked on live site. 
 
 ### 4.6 Fix order
 
-1. C1–C6 done. L1, L2, L3 done, on live. L6, L11, S1, S2, S3 done in code, live pending.
+1. C1–C6 done. L1, L2, L3 done, on live. L6, L11, S1, S2, S3 done, on live.
 2. L4, L5, L7, L8 and S4–S5: one onboarding path, one status, one transaction.
 3. N1–N10: make it real or remove from screen.
 4. 4.5 features: emails and licence reminders first.

@@ -21,6 +21,7 @@
     "db:sync-saas": "npx tsx prisma/sync-saas.ts",
     "db:tenant-move": "npx tsx scripts/scale/tenant-db-move.ts",
     "dr:test": "npx tsx scripts/scale/dr-test.ts",
+    "shop:data": "npx tsx scripts/scale/shop-data.ts",
     "dr:backup": "npx tsx scripts/scale/dr-test.ts --backup",
     "load:test": "npx tsx scripts/scale/load-test.ts",
     "db:reset": "prisma migrate reset",
