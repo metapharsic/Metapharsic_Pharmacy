@@ -5,6 +5,7 @@ import { ZodError } from 'zod'
 import { requirePermission } from '@/lib/auth/auth-helpers'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { createLedger, listLedgers } from '@/lib/finance/finance-service'
+import { withService } from '@/lib/services/with-service'
 import { createLedgerSchema, ledgerListQuerySchema } from '@/lib/validations/finance'
 
 function statusFor(message: string) {
@@ -15,7 +16,7 @@ function statusFor(message: string) {
   return 400
 }
 
-export async function GET(req: NextRequest) {
+async function handleGet(req: NextRequest) {
   try {
     const user = await requirePermission(PERMISSIONS.FINANCE_READ)
     const query = ledgerListQuerySchema.parse(Object.fromEntries(req.nextUrl.searchParams))
@@ -47,7 +48,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   try {
     const user = await requirePermission(PERMISSIONS.FINANCE_MANAGE)
     const body: unknown = await req.json()
@@ -75,3 +76,6 @@ export async function POST(req: NextRequest) {
     )
   }
 }
+
+export const GET = withService('accounts', handleGet)
+export const POST = withService('accounts', handlePost)

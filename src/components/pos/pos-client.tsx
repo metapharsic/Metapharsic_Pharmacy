@@ -1,5 +1,6 @@
 'use client'
 
+import { ServiceGate, useServices } from '@/components/services/services-provider'
 import { formatRack } from '@/lib/utils/rack'
 
 // ─────────────────────────────────────────────────────────────
@@ -42,7 +43,7 @@ import {
 } from 'lucide-react'
 import { usePathname, useRouter } from 'next/navigation'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { triggerCashCollectionDrawer } from '@/lib/camera/camera-client'
+import { playDrawerKickSound, triggerCashCollectionDrawer } from '@/lib/camera/camera-client'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -403,6 +404,12 @@ export function PosClient({ user, branches, initialConfig }: PosClientProps) {
   const [approvedPrescriptions, setApprovedPrescriptions] = useState<
     { id: string; prescriptionNumber: string | null; patientName: string }[]
   >([])
+
+  // ─── Services SuperAdmin turned on for this shop ───────────
+  const isOn = useServices()
+  const holdOn = isOn('held_bills')
+  const cameraOn = isOn('camera_billing')
+  const whatsappOn = isOn('whatsapp')
 
   // ─── Held bills ────────────────────────────────────────────
   const [heldOpen, setHeldOpen] = useState(false)
@@ -1533,7 +1540,9 @@ export function PosClient({ user, branches, initialConfig }: PosClientProps) {
         toast.success(`Invoice ${String(json.data.invoiceNumber ?? '')} created`)
 
         // ─── Automated Cash Drawer Kick on Cash Collection ─────
-        if (params.paymentMethod === 'CASH') {
+        if (params.paymentMethod === 'CASH' && !isOn('camera_drawer')) {
+          playDrawerKickSound()
+        } else if (params.paymentMethod === 'CASH') {
           void triggerCashCollectionDrawer({
             invoiceNumber: String(json.data.invoiceNumber ?? ''),
             cashAmount: params.cashTendered || netTotal,
@@ -1624,7 +1633,7 @@ export function PosClient({ user, branches, initialConfig }: PosClientProps) {
       }
 
       // F4 or Alt+H: Quick Park / Hold Bill
-      if (e.key === 'F4' || (e.altKey && e.key.toLowerCase() === 'h')) {
+      if (holdOn && (e.key === 'F4' || (e.altKey && e.key.toLowerCase() === 'h'))) {
         e.preventDefault()
         if (cart.length > 0) {
           void saveHeldBill()
@@ -1635,14 +1644,14 @@ export function PosClient({ user, branches, initialConfig }: PosClientProps) {
       }
 
       // F6 or Alt+R: Retrieve Held Bills
-      if (e.key === 'F6' || (e.altKey && e.key.toLowerCase() === 'r')) {
+      if (holdOn && (e.key === 'F6' || (e.altKey && e.key.toLowerCase() === 'r'))) {
         e.preventDefault()
         setHeldOpen(true)
         return
       }
 
       // F8: Toggle AI Vision Counter (Camera-to-Bill Multi-Item Detection & Cut-Strip Scanner)
-      if (e.key === 'F8') {
+      if (cameraOn && e.key === 'F8') {
         e.preventDefault()
         setCounterVisionOpen((prev) => !prev)
         return
@@ -1682,7 +1691,7 @@ export function PosClient({ user, branches, initialConfig }: PosClientProps) {
       }
 
       // Alt + W: Share WhatsApp Bill & schedule refill if receipt dialog is open
-      if (completedSale && e.altKey && e.key.toLowerCase() === 'w') {
+      if (whatsappOn && completedSale && e.altKey && e.key.toLowerCase() === 'w') {
         e.preventDefault()
         setWhatsAppInvoiceOpen(true)
       }
@@ -1690,7 +1699,7 @@ export function PosClient({ user, branches, initialConfig }: PosClientProps) {
 
     window.addEventListener('keydown', handleGlobalKeyDown)
     return () => window.removeEventListener('keydown', handleGlobalKeyDown)
-  }, [cart.length, completedSale, toast, saveHeldBill])
+  }, [cart.length, completedSale, toast, saveHeldBill, holdOn, cameraOn, whatsappOn])
 
   const loadHeldBill = useCallback(
     async (id: string) => {
@@ -1787,6 +1796,9 @@ export function PosClient({ user, branches, initialConfig }: PosClientProps) {
     },
   ]
 
+  // Undefined hides the button
+  const openSalesPatterns = isOn('sales_patterns') ? () => setSalesPatternOpen(true) : undefined
+
   // ─── Full POS Interface ─────────────────────────────────────
   return (
     <div className="absolute inset-0 z-40 flex flex-col overflow-hidden bg-background">
@@ -1794,7 +1806,7 @@ export function PosClient({ user, branches, initialConfig }: PosClientProps) {
       <BillingFormatSwitcher
         currentFormat={billingFormat}
         onChangeFormat={setBillingFormat}
-        onOpenSalesPatterns={() => setSalesPatternOpen(true)}
+        onOpenSalesPatterns={openSalesPatterns}
       />
 
       {/* ─── Customer / Patient Profiling Bar ─────────────────── */}
@@ -1823,7 +1835,7 @@ export function PosClient({ user, branches, initialConfig }: PosClientProps) {
             onSetCutTabs={handleSetCutTabs}
             onRemoveItem={removeLine}
             onFinalizeBill={() => setFinalizeOpen(true)}
-            onOpenSalesPatterns={() => setSalesPatternOpen(true)}
+            onOpenSalesPatterns={openSalesPatterns}
           />
         </div>
       )}
@@ -1845,7 +1857,7 @@ export function PosClient({ user, branches, initialConfig }: PosClientProps) {
             onSetCutTabs={handleSetCutTabs}
             onRemoveItem={removeLine}
             onFinalizeBill={() => setFinalizeOpen(true)}
-            onOpenSalesPatterns={() => setSalesPatternOpen(true)}
+            onOpenSalesPatterns={openSalesPatterns}
           />
         </div>
       )}
@@ -1867,7 +1879,7 @@ export function PosClient({ user, branches, initialConfig }: PosClientProps) {
             onSetCutTabs={handleSetCutTabs}
             onRemoveItem={removeLine}
             onFinalizeBill={() => setFinalizeOpen(true)}
-            onOpenSalesPatterns={() => setSalesPatternOpen(true)}
+            onOpenSalesPatterns={openSalesPatterns}
           />
         </div>
       )}
@@ -1889,7 +1901,7 @@ export function PosClient({ user, branches, initialConfig }: PosClientProps) {
             onSetCutTabs={handleSetCutTabs}
             onRemoveItem={removeLine}
             onFinalizeBill={() => setFinalizeOpen(true)}
-            onOpenSalesPatterns={() => setSalesPatternOpen(true)}
+            onOpenSalesPatterns={openSalesPatterns}
           />
         </div>
       )}
@@ -1935,20 +1947,22 @@ export function PosClient({ user, branches, initialConfig }: PosClientProps) {
                 </div>
 
                 {/* AI Vision Counter-to-Bill Multi-Item Scanner Launch Button */}
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setCounterVisionOpen(true)}
-                  className="shadow-xs h-10 gap-1.5 border-teal-600/50 bg-teal-600/10 text-xs font-bold text-teal-800 transition-colors hover:bg-teal-600 hover:text-white dark:text-teal-200"
-                  title="Open AI Vision Counter (Multi-Item YOLO + Cut-Strip Pro-Rata Camera-to-Bill) (F8)"
-                >
-                  <Camera className="h-4 w-4 text-teal-600 dark:text-teal-400 group-hover:text-white" />
-                  <Sparkles className="h-3.5 w-3.5 text-amber-500 animate-pulse" />
-                  <span className="hidden sm:inline">Camera-to-Bill</span>
-                  <span className="py-0.2 rounded bg-teal-600/20 px-1 font-mono text-[10px] text-teal-900 dark:text-teal-100 font-extrabold">
-                    F8
-                  </span>
-                </Button>
+                <ServiceGate service="camera_billing">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setCounterVisionOpen(true)}
+                    className="shadow-xs h-10 gap-1.5 border-teal-600/50 bg-teal-600/10 text-xs font-bold text-teal-800 transition-colors hover:bg-teal-600 hover:text-white dark:text-teal-200"
+                    title="Open AI Vision Counter (Multi-Item YOLO + Cut-Strip Pro-Rata Camera-to-Bill) (F8)"
+                  >
+                    <Camera className="h-4 w-4 text-teal-600 dark:text-teal-400 group-hover:text-white" />
+                    <Sparkles className="h-3.5 w-3.5 text-amber-500 animate-pulse" />
+                    <span className="hidden sm:inline">Camera-to-Bill</span>
+                    <span className="py-0.2 rounded bg-teal-600/20 px-1 font-mono text-[10px] text-teal-900 dark:text-teal-100 font-extrabold">
+                      F8
+                    </span>
+                  </Button>
+                </ServiceGate>
 
                 {/* Barcode Scanner Modal Launch Button */}
                 <Button
@@ -1964,16 +1978,18 @@ export function PosClient({ user, branches, initialConfig }: PosClientProps) {
                 </Button>
 
                 {/* Touchscreen Cut-Strip AI Scanner Button */}
-                <Button
-                  type="button"
-                  onClick={() => setTouchscreenScannerOpen(true)}
-                  className="h-10 gap-1.5 bg-emerald-600 text-xs font-bold text-white shadow-sm hover:bg-emerald-500"
-                  title="Touchscreen Cut-Strip AI Scanner & Instant POS Dispenser"
-                >
-                  <Scan className="h-4 w-4" />
-                  <Zap className="h-3.5 w-3.5" />
-                  <span>{isAr ? 'الصرف الذكي للأشرطة' : 'Cut-Strip AI Dispenser'}</span>
-                </Button>
+                <ServiceGate service="camera_billing">
+                  <Button
+                    type="button"
+                    onClick={() => setTouchscreenScannerOpen(true)}
+                    className="h-10 gap-1.5 bg-emerald-600 text-xs font-bold text-white shadow-sm hover:bg-emerald-500"
+                    title="Touchscreen Cut-Strip AI Scanner & Instant POS Dispenser"
+                  >
+                    <Scan className="h-4 w-4" />
+                    <Zap className="h-3.5 w-3.5" />
+                    <span>{isAr ? 'الصرف الذكي للأشرطة' : 'Cut-Strip AI Dispenser'}</span>
+                  </Button>
+                </ServiceGate>
 
                 {/* Branch Selector */}
                 {user.branchId === null && branches.length > 1 && (
@@ -1992,20 +2008,22 @@ export function PosClient({ user, branches, initialConfig }: PosClientProps) {
                 )}
 
                 {/* Held Bills Button */}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-10 gap-1.5 px-3 text-xs font-medium"
-                  onClick={() => setHeldOpen(true)}
-                >
-                  <Barcode className="h-4 w-4 text-muted-foreground" />
-                  {isAr ? 'الفواتير المعلقة' : 'Held Bills'}
-                  {heldBills.length > 0 && (
-                    <Badge variant="secondary" className="ml-1 px-1.5 py-0 text-[10px]">
-                      {heldBills.length}
-                    </Badge>
-                  )}
-                </Button>
+                <ServiceGate service="held_bills">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-10 gap-1.5 px-3 text-xs font-medium"
+                    onClick={() => setHeldOpen(true)}
+                  >
+                    <Barcode className="h-4 w-4 text-muted-foreground" />
+                    {isAr ? 'الفواتير المعلقة' : 'Held Bills'}
+                    {heldBills.length > 0 && (
+                      <Badge variant="secondary" className="ml-1 px-1.5 py-0 text-[10px]">
+                        {heldBills.length}
+                      </Badge>
+                    )}
+                  </Button>
+                </ServiceGate>
               </div>
 
               {/* Quick Category / Status Filter Chips */}
@@ -2326,18 +2344,20 @@ export function PosClient({ user, branches, initialConfig }: PosClientProps) {
                 </p>
               </div>
               <div className="ml-auto flex items-center gap-1.5">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-8 px-2.5 text-xs"
-                  onClick={() => {
-                    setHeldLabel('')
-                    void saveHeldBill()
-                  }}
-                  disabled={cart.length === 0}
-                >
-                  {isAr ? 'تعليق (F6)' : 'Hold'}
-                </Button>
+                <ServiceGate service="held_bills">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-8 px-2.5 text-xs"
+                    onClick={() => {
+                      setHeldLabel('')
+                      void saveHeldBill()
+                    }}
+                    disabled={cart.length === 0}
+                  >
+                    {isAr ? 'تعليق (F6)' : 'Hold'}
+                  </Button>
+                </ServiceGate>
                 <Button
                   variant="ghost"
                   size="sm"
@@ -2883,75 +2903,79 @@ export function PosClient({ user, branches, initialConfig }: PosClientProps) {
           {completedSale && (
             <>
               {/* ─── WhatsApp & Automated Refill Reminder Banner ─────── */}
-              <div className="no-print rounded-xl border-2 border-emerald-500/40 bg-gradient-to-r from-emerald-500/10 via-teal-500/10 to-transparent p-3.5 shadow-xs space-y-2.5">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-start sm:items-center gap-3">
-                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white font-bold text-lg shadow-sm">
-                      ⚡
-                    </div>
-                    <div>
-                      <div className="text-xs font-bold text-foreground flex items-center gap-2">
-                        <span>Automated Refill &amp; WhatsApp Bill Dispatch</span>
-                        <Badge className="bg-emerald-600 text-white text-[9px] font-mono h-4">ZERO-BLEED</Badge>
+              <ServiceGate service="whatsapp">
+                <div className="no-print rounded-xl border-2 border-emerald-500/40 bg-gradient-to-r from-emerald-500/10 via-teal-500/10 to-transparent p-3.5 shadow-xs space-y-2.5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div className="flex items-start sm:items-center gap-3">
+                      <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white font-bold text-lg shadow-sm">
+                        ⚡
                       </div>
-                      <p className="text-[11px] text-muted-foreground mt-0.5">
-                        Instant WhatsApp invoice PDF with QR seal &bull; 48h chronic refill cues &bull; Day-3 patient check-in
-                      </p>
+                      <div>
+                        <div className="text-xs font-bold text-foreground flex items-center gap-2">
+                          <span>Automated Refill &amp; WhatsApp Bill Dispatch</span>
+                          <Badge className="bg-emerald-600 text-white text-[9px] font-mono h-4">ZERO-BLEED</Badge>
+                        </div>
+                        <p className="text-[11px] text-muted-foreground mt-0.5">
+                          Instant WhatsApp invoice PDF with QR seal &bull; 48h chronic refill cues &bull; Day-3 patient check-in
+                        </p>
+                      </div>
                     </div>
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={() => setWhatsAppInvoiceOpen(true)}
+                      className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs gap-1.5 shrink-0 shadow-sm h-8 px-3"
+                    >
+                      <MessageSquare className="h-4 w-4 text-white" />
+                      WhatsApp Bill (Alt+W)
+                    </Button>
                   </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={() => setWhatsAppInvoiceOpen(true)}
-                    className="bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs gap-1.5 shrink-0 shadow-sm h-8 px-3"
-                  >
-                    <MessageSquare className="h-4 w-4 text-white" />
-                    WhatsApp Bill (Alt+W)
-                  </Button>
                 </div>
-              </div>
+              </ServiceGate>
 
               <ReceiptInvoice
                 sale={completedSale as unknown as ReceiptData}
                 showPrintButton={true}
               />
-              <div className="flex items-center justify-between gap-2 rounded-lg border bg-muted/40 p-2.5 text-xs">
-                <div className="flex min-w-0 items-center gap-2">
-                  {tallySyncStatus?.status === 'SYNCED' ? (
-                    <>
-                      <CheckCircle2 className="h-4 w-4 shrink-0 text-green-600" />
-                      <div className="truncate">
-                        <span className="font-semibold text-green-700 dark:text-green-400">
-                          Auto-synced to Accounts
-                        </span>
-                        <span className="ml-1 text-muted-foreground">(Voucher created)</span>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <Clock className="h-4 w-4 shrink-0 text-amber-500" />
-                      <div className="truncate">
-                        <span className="font-medium text-amber-700 dark:text-amber-400">
-                          Accounts Sync:
-                        </span>
-                        <span className="ml-1 text-muted-foreground">
-                          {tallySyncStatus?.message || 'Queued / Port 9000 offline'}
-                        </span>
-                      </div>
-                    </>
-                  )}
+              <ServiceGate service="tally">
+                <div className="flex items-center justify-between gap-2 rounded-lg border bg-muted/40 p-2.5 text-xs">
+                  <div className="flex min-w-0 items-center gap-2">
+                    {tallySyncStatus?.status === 'SYNCED' ? (
+                      <>
+                        <CheckCircle2 className="h-4 w-4 shrink-0 text-green-600" />
+                        <div className="truncate">
+                          <span className="font-semibold text-green-700 dark:text-green-400">
+                            Auto-synced to Accounts
+                          </span>
+                          <span className="ml-1 text-muted-foreground">(Voucher created)</span>
+                        </div>
+                      </>
+                    ) : (
+                      <>
+                        <Clock className="h-4 w-4 shrink-0 text-amber-500" />
+                        <div className="truncate">
+                          <span className="font-medium text-amber-700 dark:text-amber-400">
+                            Accounts Sync:
+                          </span>
+                          <span className="ml-1 text-muted-foreground">
+                            {tallySyncStatus?.message || 'Queued / Port 9000 offline'}
+                          </span>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-7 shrink-0 gap-1.5 text-xs"
+                    disabled={syncingTally}
+                    onClick={() => handleManualTallySync(String(completedSale.id))}
+                  >
+                    <RefreshCw className={cn('h-3 w-3', syncingTally && 'animate-spin')} />
+                    {tallySyncStatus?.status === 'SYNCED' ? 'Re-sync' : 'Push to Accounts'}
+                  </Button>
                 </div>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-7 shrink-0 gap-1.5 text-xs"
-                  disabled={syncingTally}
-                  onClick={() => handleManualTallySync(String(completedSale.id))}
-                >
-                  <RefreshCw className={cn('h-3 w-3', syncingTally && 'animate-spin')} />
-                  {tallySyncStatus?.status === 'SYNCED' ? 'Re-sync' : 'Push to Accounts'}
-                </Button>
-              </div>
+              </ServiceGate>
             </>
           )}
 
@@ -2960,15 +2984,17 @@ export function PosClient({ user, branches, initialConfig }: PosClientProps) {
               New Transaction
             </Button>
             <div className="flex items-center gap-2">
-              <Button
-                variant="default"
-                size="sm"
-                onClick={() => setWhatsAppInvoiceOpen(true)}
-                className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-xs border-none"
-              >
-                <MessageSquare className="h-4 w-4 text-white" />
-                WhatsApp Bill & Refill (Alt+W)
-              </Button>
+              <ServiceGate service="whatsapp">
+                <Button
+                  variant="default"
+                  size="sm"
+                  onClick={() => setWhatsAppInvoiceOpen(true)}
+                  className="gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-xs border-none"
+                >
+                  <MessageSquare className="h-4 w-4 text-white" />
+                  WhatsApp Bill & Refill (Alt+W)
+                </Button>
+              </ServiceGate>
               <Button size="sm" onClick={() => window.print()} className="gap-1.5">
                 <Printer className="h-4 w-4" /> Print Bill / Invoice
               </Button>

@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
+import { ServiceGate, useServices } from '@/components/services/services-provider'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -62,6 +63,7 @@ export function Format4AccordionWarning({
   onFinalizeBill,
 }: BillingFormatComponentProps) {
   const [search, setSearch] = useState('')
+  const substitutesOn = useServices()('substitutes')
   const [warningItem, setWarningItem] = useState<WarningItem | null>(null)
   const [loadingSubs, setLoadingSubs] = useState(false)
   const [focusedSearchIndex, setFocusedSearchIndex] = useState(0)
@@ -96,8 +98,9 @@ export function Format4AccordionWarning({
 
       try {
         const url = `/api/pos/substitutes?genericName=${encodeURIComponent(generic)}&excludeProductId=${product.id}&strength=${encodeURIComponent(strength)}&branchId=${branchId || ''}`
-        const res = await fetch(url, { cache: 'no-store' })
-        const data = await res.json()
+        const data = substitutesOn
+          ? await fetch(url, { cache: 'no-store' }).then((res) => res.json())
+          : { success: false }
         const subs = data.success ? data.data : []
         setWarningItem({
           id: product.id,
@@ -121,7 +124,7 @@ export function Format4AccordionWarning({
         setLoadingSubs(false)
       }
     },
-    [branchId]
+    [branchId, substitutesOn]
   )
 
   // Handle selecting an item from the search autocomplete
@@ -467,87 +470,89 @@ export function Format4AccordionWarning({
                           </span>
                         </div>
 
-                        <div>
-                          <div className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-2 flex items-center gap-1.5">
-                            <Zap className="h-3.5 w-3.5 text-teal-600" />
-                            Recommended Substitutes (Composition:{' '}
-                            <span className="text-foreground">
-                              {warningItem.composition || warningItem.genericName || 'Same Formula'}
-                            </span>
-                            ):
-                          </div>
-
-                          {loadingSubs ? (
-                            <div className="text-xs text-muted-foreground py-2">
-                              Fetching in-stock equivalent formulas...
+                        <ServiceGate service="substitutes">
+                          <div>
+                            <div className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mb-2 flex items-center gap-1.5">
+                              <Zap className="h-3.5 w-3.5 text-teal-600" />
+                              Recommended Substitutes (Composition:{' '}
+                              <span className="text-foreground">
+                                {warningItem.composition || warningItem.genericName || 'Same Formula'}
+                              </span>
+                              ):
                             </div>
-                          ) : warningItem.substitutes.length === 0 ? (
-                            <div className="text-xs text-muted-foreground italic py-1">
-                              No active substitutes currently in stock for this formula.
-                            </div>
-                          ) : (
-                            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                              {warningItem.substitutes.slice(0, 3).map((sub, sIdx) => {
-                                const hotkeyNum = sIdx + 1
-                                return (
-                                  <div
-                                    key={sub.id}
-                                    onClick={() => handleSwapSubstitute(sub)}
-                                    className="flex flex-col justify-between rounded-xl border border-teal-500/40 bg-card p-3 shadow-xs hover:border-teal-500 hover:shadow-md cursor-pointer transition-all group"
-                                  >
-                                    <div className="flex items-start justify-between gap-1">
-                                      <div className="font-bold text-xs text-foreground group-hover:text-primary transition-colors">
-                                        [{hotkeyNum}] {sub.name}
-                                      </div>
-                                      <Badge
-                                        variant="outline"
-                                        className="font-mono text-[9px] bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-500/30 font-bold"
-                                      >
-                                        Alt+{hotkeyNum}
-                                      </Badge>
-                                    </div>
 
-                                    <div className="mt-2 space-y-1 text-[11px] font-mono text-muted-foreground">
-                                      <div className="flex items-center justify-between">
-                                        <span>Stock:</span>
-                                        <strong className="text-emerald-600 dark:text-emerald-400">
-                                          {sub.availableQuantity} {sub.unitOfMeasure}s
-                                        </strong>
-                                      </div>
-                                      {sub.rack && (
-                                        <div className="flex items-center justify-between">
-                                          <span>Rack:</span>
-                                          <strong className="text-foreground">{sub.rack}</strong>
-                                        </div>
-                                      )}
-                                      <div className="flex items-center justify-between">
-                                        <span>MRP:</span>
-                                        <strong className="text-foreground">
-                                          {formatCurrency(sub.mrp)}
-                                        </strong>
-                                      </div>
-                                    </div>
-
-                                    <Button
-                                      size="sm"
-                                      variant="secondary"
-                                      className="mt-3 h-7 w-full text-xs font-bold gap-1 bg-teal-600 text-white hover:bg-teal-700"
-                                      onClick={(e) => {
-                                        e.stopPropagation()
-                                        handleSwapSubstitute(sub)
-                                      }}
+                            {loadingSubs ? (
+                              <div className="text-xs text-muted-foreground py-2">
+                                Fetching in-stock equivalent formulas...
+                              </div>
+                            ) : warningItem.substitutes.length === 0 ? (
+                              <div className="text-xs text-muted-foreground italic py-1">
+                                No active substitutes currently in stock for this formula.
+                              </div>
+                            ) : (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                                {warningItem.substitutes.slice(0, 3).map((sub, sIdx) => {
+                                  const hotkeyNum = sIdx + 1
+                                  return (
+                                    <div
+                                      key={sub.id}
+                                      onClick={() => handleSwapSubstitute(sub)}
+                                      className="flex flex-col justify-between rounded-xl border border-teal-500/40 bg-card p-3 shadow-xs hover:border-teal-500 hover:shadow-md cursor-pointer transition-all group"
                                     >
-                                      <span>Swap Item</span>
-                                      <kbd className="rounded bg-white/20 px-1 py-0.2 text-[10px]">
-                                        Alt+{hotkeyNum}
-                                      </kbd>
-                                    </Button>
-                                  </div>
-                                )
-                              })}
-                            </div>
-                          )}
-                        </div>
+                                      <div className="flex items-start justify-between gap-1">
+                                        <div className="font-bold text-xs text-foreground group-hover:text-primary transition-colors">
+                                          [{hotkeyNum}] {sub.name}
+                                        </div>
+                                        <Badge
+                                          variant="outline"
+                                          className="font-mono text-[9px] bg-teal-500/10 text-teal-700 dark:text-teal-300 border-teal-500/30 font-bold"
+                                        >
+                                          Alt+{hotkeyNum}
+                                        </Badge>
+                                      </div>
+
+                                      <div className="mt-2 space-y-1 text-[11px] font-mono text-muted-foreground">
+                                        <div className="flex items-center justify-between">
+                                          <span>Stock:</span>
+                                          <strong className="text-emerald-600 dark:text-emerald-400">
+                                            {sub.availableQuantity} {sub.unitOfMeasure}s
+                                          </strong>
+                                        </div>
+                                        {sub.rack && (
+                                          <div className="flex items-center justify-between">
+                                            <span>Rack:</span>
+                                            <strong className="text-foreground">{sub.rack}</strong>
+                                          </div>
+                                        )}
+                                        <div className="flex items-center justify-between">
+                                          <span>MRP:</span>
+                                          <strong className="text-foreground">
+                                            {formatCurrency(sub.mrp)}
+                                          </strong>
+                                        </div>
+                                      </div>
+
+                                      <Button
+                                        size="sm"
+                                        variant="secondary"
+                                        className="mt-3 h-7 w-full text-xs font-bold gap-1 bg-teal-600 text-white hover:bg-teal-700"
+                                        onClick={(e) => {
+                                          e.stopPropagation()
+                                          handleSwapSubstitute(sub)
+                                        }}
+                                      >
+                                        <span>Swap Item</span>
+                                        <kbd className="rounded bg-white/20 px-1 py-0.2 text-[10px]">
+                                          Alt+{hotkeyNum}
+                                        </kbd>
+                                      </Button>
+                                    </div>
+                                  )
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        </ServiceGate>
                       </div>
                     </td>
                   </tr>

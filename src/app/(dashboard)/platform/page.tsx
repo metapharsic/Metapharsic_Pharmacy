@@ -32,6 +32,7 @@ import {
   ShieldCheck,
   ShoppingBag,
   Store,
+  ToggleRight,
   TrendingUp,
   UserCheck,
   Users,
@@ -83,6 +84,7 @@ import { AppIntegrationPanel } from '@/components/platform/app-integration-panel
 import { ScalePanel } from '@/components/platform/scale-panel'
 import { TaxRulesFxPanel } from '@/components/platform/tax-rules-fx-panel'
 import { OnboardingPanel } from '@/components/platform/onboarding-panel'
+import { ServicesPanel } from '@/components/platform/services-panel'
 import { UserGovernancePanel } from '@/components/platform/user-governance-panel'
 import { SubscriptionLicensingPanel } from '@/components/platform/subscription-licensing-panel'
 import { SidebarAssignmentPanel } from '@/components/platform/sidebar-assignment-panel'
@@ -194,18 +196,21 @@ export default function PlatformSuperAdminPage() {
   // Tab State: Monitoring, Users, IAM, GeoZones, Cloud, Sidebar Delegation, Subscriptions, Financials, Shops, WhatsApp, Catalog
   const searchParams = useSearchParams()
   const tabFromUrl = searchParams?.get('tab') as any
-  const [activeTab, setActiveTab] = useState<'monitoring' | 'users' | 'iam' | 'sidebar' | 'geozones' | 'onboarding' | 'shops' | 'subscriptions' | 'financials' | 'whatsapp' | 'cloud' | 'smtp' | 'catalog'>('monitoring')
+  const [activeTab, setActiveTab] = useState<'monitoring' | 'users' | 'iam' | 'sidebar' | 'geozones' | 'onboarding' | 'services' | 'shops' | 'subscriptions' | 'financials' | 'whatsapp' | 'cloud' | 'smtp' | 'catalog'>('monitoring')
 
   useEffect(() => {
     if (
       tabFromUrl &&
-      ['monitoring', 'users', 'iam', 'sidebar', 'geozones', 'shops', 'subscriptions', 'financials', 'whatsapp', 'cloud', 'smtp', 'catalog'].includes(
+      ['monitoring', 'users', 'iam', 'sidebar', 'geozones', 'onboarding', 'services', 'shops', 'subscriptions', 'financials', 'whatsapp', 'cloud', 'smtp', 'catalog'].includes(
         tabFromUrl
       )
     ) {
       setActiveTab(tabFromUrl)
     }
   }, [tabFromUrl])
+
+  /** Shop to open in the Services tab */
+  const [servicesShopId, setServicesShopId] = useState<string | null>(null)
 
   // Organizations list state
   const [orgs, setOrgs] = useState<OrganizationItem[]>([])
@@ -1001,6 +1006,20 @@ export default function PlatformSuperAdminPage() {
 
         <button
           type="button"
+          onClick={() => setActiveTab('services')}
+          className={cn(
+            'pb-2.5 border-b-2 transition-all flex items-center gap-2 whitespace-nowrap',
+            activeTab === 'services'
+              ? 'border-primary text-primary font-bold'
+              : 'border-transparent text-muted-foreground hover:text-foreground'
+          )}
+        >
+          <ToggleRight className="h-4 w-4" />
+          <span>Services</span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => setActiveTab('shops')}
           className={cn(
             'pb-2.5 border-b-2 transition-all flex items-center gap-2 whitespace-nowrap',
@@ -1188,6 +1207,9 @@ export default function PlatformSuperAdminPage() {
 
       {/* ─── TAB: CHEMIST ONBOARDING (Phase 3) ─── */}
       {activeTab === 'onboarding' && <OnboardingPanel />}
+
+      {/* ─── TAB: SERVICES ON/OFF PER COUNTRY, SHOP AND AREA ─── */}
+      {activeTab === 'services' && <ServicesPanel initialShopId={servicesShopId} />}
 
       {/* ─── TAB: IAM SECURITY POLICY RULES ─── */}
       {activeTab === 'iam' && <IAMPolicyPanel />}
@@ -1784,17 +1806,14 @@ export default function PlatformSuperAdminPage() {
                         <Button
                           variant="ghost"
                           size="sm"
-                          disabled={togglingCamera === org.id}
-                          onClick={() =>
-                            handleToggleCameraPrivilege(
-                              org.id,
-                              Boolean(cameraPrivileges[org.id])
-                            )
-                          }
+                          onClick={() => {
+                            setServicesShopId(org.id)
+                            setActiveTab('services')
+                          }}
                           className="h-7 text-[11px] gap-1 text-teal-600 hover:text-teal-700"
                         >
-                          <Camera className="h-3 w-3" />
-                          {cameraPrivileges[org.id] ? 'Cam: ON' : 'Cam: OFF'}
+                          <ToggleRight className="h-3 w-3" />
+                          Services
                         </Button>
                       </div>
                     </CardContent>

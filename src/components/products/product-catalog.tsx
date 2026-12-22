@@ -32,6 +32,7 @@ import { ProductLabelDialog } from '@/components/products/product-label-dialog'
 import { ProductRateHistoryDialog } from '@/components/products/product-rate-history-dialog'
 import { ProductSubstitutesDialog } from '@/components/products/product-substitutes-dialog'
 import { ProductTable, type ProductRow } from '@/components/products/product-table'
+import { ServiceGate, useServices } from '@/components/services/services-provider'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -82,6 +83,7 @@ export function ProductCatalog({
   canImport,
   initialCategoryId,
 }: ProductCatalogProps) {
+  const isOn = useServices()
   const router = useRouter()
   const toast = useToast()
   const { openConfirmDialog } = useUiStore()
@@ -637,14 +639,16 @@ export function ProductCatalog({
             <span>QR &amp; Barcodes</span>
           </Button>
 
-          <Button
-            size="sm"
-            onClick={() => setScannerOpen(true)}
-            className="h-8 text-xs gap-1.5 px-3 bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white shadow-sm font-semibold"
-            title="Scan medicine strip, blister, or carton to automatically update inventory"
-          >
-            <Scan className="h-3.5 w-3.5" /> AI Strip Scanner
-          </Button>
+          <ServiceGate service="camera_billing">
+            <Button
+              size="sm"
+              onClick={() => setScannerOpen(true)}
+              className="h-8 text-xs gap-1.5 px-3 bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white shadow-sm font-semibold"
+              title="Scan medicine strip, blister, or carton to automatically update inventory"
+            >
+              <Scan className="h-3.5 w-3.5" /> AI Strip Scanner
+            </Button>
+          </ServiceGate>
         </div>
       </div>
 
@@ -695,60 +699,64 @@ export function ProductCatalog({
             <span className="text-muted-foreground">Bulk operations across active catalog</span>
           </div>
           <div className="flex items-center gap-2">
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={bulkLoading}
-              onClick={async () => {
-                setBulkLoading(true)
-                try {
-                  const res = await fetch('/api/products/bulk', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ productIds: selectedProductIds, action: 'activate' }),
-                  })
-                  const d = await res.json()
-                  if (d.success) {
-                    toast.success(d.data?.message || 'Activated products')
-                    setSelectedProductIds([])
-                    void load()
-                    void fetchSummary()
+            <ServiceGate service="product_import">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={bulkLoading}
+                onClick={async () => {
+                  setBulkLoading(true)
+                  try {
+                    const res = await fetch('/api/products/bulk', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ productIds: selectedProductIds, action: 'activate' }),
+                    })
+                    const d = await res.json()
+                    if (d.success) {
+                      toast.success(d.data?.message || 'Activated products')
+                      setSelectedProductIds([])
+                      void load()
+                      void fetchSummary()
+                    }
+                  } finally {
+                    setBulkLoading(false)
                   }
-                } finally {
-                  setBulkLoading(false)
-                }
-              }}
-              className="h-7 text-xs"
-            >
-              Activate All
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={bulkLoading}
-              onClick={async () => {
-                setBulkLoading(true)
-                try {
-                  const res = await fetch('/api/products/bulk', {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ productIds: selectedProductIds, action: 'deactivate' }),
-                  })
-                  const d = await res.json()
-                  if (d.success) {
-                    toast.success(d.data?.message || 'Deactivated products')
-                    setSelectedProductIds([])
-                    void load()
-                    void fetchSummary()
+                }}
+                className="h-7 text-xs"
+              >
+                Activate All
+              </Button>
+            </ServiceGate>
+            <ServiceGate service="product_import">
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={bulkLoading}
+                onClick={async () => {
+                  setBulkLoading(true)
+                  try {
+                    const res = await fetch('/api/products/bulk', {
+                      method: 'POST',
+                      headers: { 'Content-Type': 'application/json' },
+                      body: JSON.stringify({ productIds: selectedProductIds, action: 'deactivate' }),
+                    })
+                    const d = await res.json()
+                    if (d.success) {
+                      toast.success(d.data?.message || 'Deactivated products')
+                      setSelectedProductIds([])
+                      void load()
+                      void fetchSummary()
+                    }
+                  } finally {
+                    setBulkLoading(false)
                   }
-                } finally {
-                  setBulkLoading(false)
-                }
-              }}
-              className="h-7 text-xs text-destructive hover:text-destructive"
-            >
-              Deactivate All
-            </Button>
+                }}
+                className="h-7 text-xs text-destructive hover:text-destructive"
+              >
+                Deactivate All
+              </Button>
+            </ServiceGate>
             <Button
               size="sm"
               variant="outline"
@@ -800,10 +808,14 @@ export function ProductCatalog({
           setSelectedBatchProduct(p)
           setBatchDialogOpen(true)
         }}
-        onFindSubstitutes={(p) => {
-          setSelectedSubstituteProduct(p)
-          setSubstitutesDialogOpen(true)
-        }}
+        onFindSubstitutes={
+          isOn('substitutes')
+            ? (p) => {
+                setSelectedSubstituteProduct(p)
+                setSubstitutesDialogOpen(true)
+              }
+            : undefined
+        }
         onQuickUpdateRack={(p) => {
           setEditingRackProduct(p)
           setNewRackValue(p.rack || '')

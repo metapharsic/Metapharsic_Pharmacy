@@ -30,7 +30,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { CHEMIST_SHORTCUTS, ShortcutItem } from '@/components/shared/keyboard-shortcuts-dialog'
+import { useServices } from '@/components/services/services-provider'
+import { CHEMIST_SHORTCUTS, isShortcutOn, ShortcutItem } from '@/components/shared/keyboard-shortcuts-dialog'
 import { cn } from '@/lib/utils/cn'
 
 export default function ShortcutsPage() {
@@ -40,7 +41,9 @@ export default function ShortcutsPage() {
 
   const categories = ['ALL', 'POS & Billing', 'Inventory & Purchases', 'Clinical & Directory', 'System Navigation']
 
+  const isServiceOn = useServices()
   const filtered = CHEMIST_SHORTCUTS.filter((sc) => {
+    if (!isShortcutOn(sc, isServiceOn)) return false
     const matchCategory = selectedCategory === 'ALL' || sc.category === selectedCategory
     const q = search.toLowerCase().trim()
     const matchSearch =

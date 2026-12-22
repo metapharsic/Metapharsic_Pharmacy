@@ -6,10 +6,11 @@ import { PERMISSIONS } from '@/lib/constants/permissions'
 import prisma from '@/lib/db/prisma'
 import { assertBranchAccess } from '@/lib/inventory/branch-access'
 import { reconcileInventoryAuditDiscrepancies } from '@/lib/inventory/inventory-audit-service'
+import { withService } from '@/lib/services/with-service'
 
 // POST /api/inventory/audit/reconcile
 // Body: { auditId: string, notes?: string }
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   try {
     const user = await requireAnyPermission([
       PERMISSIONS.INVENTORY_ADJUST,
@@ -58,3 +59,4 @@ export async function POST(req: NextRequest) {
   }
 }
 
+export const POST = withService('stock_audit', handlePost)

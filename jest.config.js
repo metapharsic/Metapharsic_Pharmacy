@@ -22,6 +22,7 @@ module.exports = async () => {
     createJestConfig({
       ...baseConfig,
       displayName: 'unit',
+      setupFilesAfterEnv: ['<rootDir>/jest.setup.ts', '<rootDir>/jest.setup.unit.ts'],
       testMatch: ['**/__tests__/**/*.test.(ts|tsx)', '**/*.test.(ts|tsx)'],
       testPathIgnorePatterns: ['.*\\.integration\\.test\\.ts$'],
     })(),

@@ -21,6 +21,7 @@ import {
   Wallet,
 } from 'lucide-react'
 
+import { ServiceGate } from '@/components/services/services-provider'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -837,17 +838,19 @@ export function ReceiptVoucherForm({
                       </td>
                       <td className="py-3 px-4 text-right">
                         <div className="flex items-center justify-end gap-1.5">
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            className="h-8 text-xs gap-1 border hover:bg-emerald-50 dark:hover:bg-emerald-950/20 text-emerald-700 dark:text-emerald-400"
-                            onClick={() => handleDownloadTallyXml(vch.id, vch.voucherNumber)}
-                            title="Download standard XML for accounting & ledger import"
-                          >
-                            <Download className="h-3.5 w-3.5" />
-                            Ledger XML
-                          </Button>
+                          <ServiceGate service="tally">
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="h-8 text-xs gap-1 border hover:bg-emerald-50 dark:hover:bg-emerald-950/20 text-emerald-700 dark:text-emerald-400"
+                              onClick={() => handleDownloadTallyXml(vch.id, vch.voucherNumber)}
+                              title="Download standard XML for accounting & ledger import"
+                            >
+                              <Download className="h-3.5 w-3.5" />
+                              Ledger XML
+                            </Button>
+                          </ServiceGate>
                         </div>
                       </td>
                     </tr>

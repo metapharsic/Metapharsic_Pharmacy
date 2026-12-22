@@ -13,6 +13,7 @@ import {
   updateStructureNode,
   type StructureLevel,
 } from '@/lib/organization/territory-structure-service'
+import { withService } from '@/lib/services/with-service'
 
 const LEVELS: StructureLevel[] = ['region', 'territory', 'zone']
 
@@ -49,7 +50,7 @@ export async function GET() {
 }
 
 // POST /api/organization/structure — { level, code, name, parentId?, countryCode?, managerUserId? }
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   try {
     const user = await requirePermission(PERMISSIONS.BRANCHES_MANAGE)
     const body = (await req.json()) as Record<string, unknown>
@@ -70,7 +71,7 @@ export async function POST(req: NextRequest) {
 // PATCH /api/organization/structure
 //   { action: 'assignBranch', branchId, zoneId|null }
 //   { level, id, name?, managerUserId? }
-export async function PATCH(req: NextRequest) {
+async function handlePatch(req: NextRequest) {
   try {
     const user = await requirePermission(PERMISSIONS.BRANCHES_MANAGE)
     const orgId = requireOrgId(user)
@@ -91,7 +92,7 @@ export async function PATCH(req: NextRequest) {
 }
 
 // DELETE /api/organization/structure?level=zone&id=...
-export async function DELETE(req: NextRequest) {
+async function handleDelete(req: NextRequest) {
   try {
     const user = await requirePermission(PERMISSIONS.BRANCHES_MANAGE)
     const { searchParams } = new URL(req.url)
@@ -101,3 +102,7 @@ export async function DELETE(req: NextRequest) {
     return fail(err)
   }
 }
+
+export const POST = withService('territories', handlePost)
+export const PATCH = withService('territories', handlePatch)
+export const DELETE = withService('territories', handleDelete)

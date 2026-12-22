@@ -66,7 +66,7 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     const body: unknown = await req.json()
     const parsed = privilegeSchema.parse(body)
 
-    await setCameraDrawerPrivilege(params.id, parsed.enabled)
+    await setCameraDrawerPrivilege(params.id, parsed.enabled, superAdmin.id)
 
     try {
       await prisma.auditLog.create({

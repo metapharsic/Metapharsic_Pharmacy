@@ -1,9 +1,10 @@
 import { getSession } from '@/lib/auth/auth-helpers'
 import { prisma } from '@/lib/db/prisma'
 import { RefillRetentionService } from '@/lib/retention/refill-retention-service'
+import { withService } from '@/lib/services/with-service'
 import { NextRequest, NextResponse } from 'next/server'
 
-export async function GET(req: NextRequest) {
+async function handleGet(req: NextRequest) {
   try {
     const session = await getSession()
     if (!session?.user) {
@@ -37,7 +38,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   try {
     const session = await getSession()
     if (!session?.user) {
@@ -87,3 +88,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: false, error: msg }, { status: 500 })
   }
 }
+
+export const GET = withService('refills', handleGet)
+export const POST = withService(['refills', 'whatsapp'], handlePost)

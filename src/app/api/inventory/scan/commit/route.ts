@@ -6,9 +6,10 @@ import { requireOrgId } from '@/lib/auth/require-org-id'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { commitScannedInventory } from '@/lib/scanner/auto-inventory-service'
 import type { CommitInventoryScanInput } from '@/lib/scanner/strip-scanner-types'
+import { withService } from '@/lib/services/with-service'
 
 // POST /api/inventory/scan/commit
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   try {
     const user = await requirePermission(PERMISSIONS.INVENTORY_ADJUST)
 
@@ -40,3 +41,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: false, error: { code: 'ERROR', message } }, { status })
   }
 }
+
+export const POST = withService('camera_billing', handlePost)

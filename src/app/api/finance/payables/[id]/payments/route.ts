@@ -4,9 +4,10 @@ import { ZodError } from 'zod'
 import { requirePermission } from '@/lib/auth/auth-helpers'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { recordSupplierPayment } from '@/lib/finance/finance-service'
+import { withService } from '@/lib/services/with-service'
 import { recordPartyPaymentSchema } from '@/lib/validations/finance'
 
-export async function POST(req: NextRequest, { params }: { params: { id: string } }) {
+async function handlePost(req: NextRequest, { params }: { params: { id: string } }) {
   try {
     const user = await requirePermission(PERMISSIONS.SUPPLIERS_PAYMENTS)
     const body: unknown = await req.json()
@@ -39,3 +40,5 @@ export async function POST(req: NextRequest, { params }: { params: { id: string 
     return NextResponse.json({ success: false, error: { code: 'ERROR', message } }, { status })
   }
 }
+
+export const POST = withService('accounts', handlePost)

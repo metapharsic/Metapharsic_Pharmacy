@@ -5,6 +5,7 @@ import { requirePermission } from '@/lib/auth/auth-helpers'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { assertBranchAccess } from '@/lib/inventory/branch-access'
 import { getAutoReorderSuggestions } from '@/lib/purchases/purchase-lifecycle-service'
+import { withService } from '@/lib/services/with-service'
 
 function errStatus(msg: string) {
   if (msg === 'Unauthorized') return 401
@@ -13,7 +14,7 @@ function errStatus(msg: string) {
   return 400
 }
 
-export async function GET(req: NextRequest) {
+async function handleGet(req: NextRequest) {
   try {
     const user = await requirePermission(PERMISSIONS.PURCHASES_READ)
     const branchId = req.nextUrl.searchParams.get('branchId') ?? undefined
@@ -37,3 +38,5 @@ export async function GET(req: NextRequest) {
     )
   }
 }
+
+export const GET = withService('purchase_planning', handleGet)

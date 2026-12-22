@@ -22,6 +22,7 @@ import {
   type ProvisioningSessionUser,
   UnreconciledTotalError,
 } from '@/lib/purchases/purchase-provisioning-service'
+import { withService } from '@/lib/services/with-service'
 
 function getErrorStatus(message: string): number {
   if (message === 'Unauthorized') return 401
@@ -30,7 +31,7 @@ function getErrorStatus(message: string): number {
   return 400
 }
 
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   try {
     // 1. Authentication & RBAC Authorization Check
     let user: ProvisioningSessionUser
@@ -200,3 +201,5 @@ export async function POST(req: NextRequest) {
     )
   }
 }
+
+export const POST = withService('purchase_scan', handlePost)

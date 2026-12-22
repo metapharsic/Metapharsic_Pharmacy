@@ -5,9 +5,10 @@ import { requirePermission } from '@/lib/auth/auth-helpers'
 import { getTenantContext } from '@/lib/auth/tenant-context'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import prisma from '@/lib/db/prisma'
+import { withService } from '@/lib/services/with-service'
 
 // GET /api/vouchers/receipt/customers?search=...
-export async function GET(req: NextRequest) {
+async function handleGet(req: NextRequest) {
   try {
     const user = await requirePermission(PERMISSIONS.FINANCE_READ)
     const tenant = await getTenantContext(req)
@@ -76,3 +77,5 @@ export async function GET(req: NextRequest) {
     )
   }
 }
+
+export const GET = withService('receipt_vouchers', handleGet)

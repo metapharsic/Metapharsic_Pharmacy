@@ -4,11 +4,12 @@ import { NextResponse } from 'next/server'
 import { requirePermission } from '@/lib/auth/auth-helpers'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { deleteHeldBill } from '@/lib/sales/sales-service'
+import { withService } from '@/lib/services/with-service'
 
 type RouteParams = { params: { id: string } }
 
 // DELETE /api/pos/held-bills/:id
-export async function DELETE(_req: NextRequest, { params }: RouteParams) {
+async function handleDelete(_req: NextRequest, { params }: RouteParams) {
   try {
     const user = await requirePermission(PERMISSIONS.SALES_CREATE)
 
@@ -32,3 +33,5 @@ export async function DELETE(_req: NextRequest, { params }: RouteParams) {
     )
   }
 }
+
+export const DELETE = withService('held_bills', handleDelete)

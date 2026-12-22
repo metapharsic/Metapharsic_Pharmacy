@@ -4,6 +4,7 @@ import { NextResponse } from 'next/server'
 import { requirePermission } from '@/lib/auth/auth-helpers'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { getCreditNoteById } from '@/lib/returns/sale-return-service'
+import { withService } from '@/lib/services/with-service'
 
 function errStatus(msg: string) {
   if (msg === 'Unauthorized') return 401
@@ -17,7 +18,7 @@ interface RouteParams {
   params: { id: string }
 }
 
-export async function GET(_req: NextRequest, { params }: RouteParams) {
+async function handleGet(_req: NextRequest, { params }: RouteParams) {
   try {
     const user = await requirePermission(PERMISSIONS.RETURNS_READ)
     const note = await getCreditNoteById(params.id, user)
@@ -30,3 +31,5 @@ export async function GET(_req: NextRequest, { params }: RouteParams) {
     )
   }
 }
+
+export const GET = withService('sales_returns', handleGet)

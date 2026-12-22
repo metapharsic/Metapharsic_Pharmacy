@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { notFound } from 'next/navigation'
 import { PurchasePrintAndExcelActions } from '@/components/purchases/purchase-print-and-excel-actions'
 
+import { ServiceGate } from '@/components/services/services-provider'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -85,15 +86,17 @@ export default async function PurchaseDetailPage({ params }: Props) {
         <div className="flex items-center gap-2">
           <PurchasePrintAndExcelActions purchase={purchase as any} />
           {canReturn && CAN_RETURN.has(purchase.status) && (
-            <Button asChild variant="secondary" size="sm">
-              <Link
-                href={`${ROUTES.PURCHASE_RETURNS_NEW}?purchaseId=${purchase.id}`}
-                className="gap-2"
-              >
-                <RotateCcw className="h-4 w-4" />
-                Return to Vendor
-              </Link>
-            </Button>
+            <ServiceGate service="purchase_returns">
+              <Button asChild variant="secondary" size="sm">
+                <Link
+                  href={`${ROUTES.PURCHASE_RETURNS_NEW}?purchaseId=${purchase.id}`}
+                  className="gap-2"
+                >
+                  <RotateCcw className="h-4 w-4" />
+                  Return to Vendor
+                </Link>
+              </Button>
+            </ServiceGate>
           )}
           {canReceive && CAN_RECEIVE.has(purchase.status) && (
             <Button asChild size="sm">

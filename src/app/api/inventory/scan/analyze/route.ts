@@ -5,9 +5,10 @@ import { requirePermission } from '@/lib/auth/auth-helpers'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { analyzeScannedStrip } from '@/lib/scanner/auto-inventory-service'
 import type { PackagingSurfaceType } from '@/lib/scanner/strip-scanner-types'
+import { withService } from '@/lib/services/with-service'
 
 // POST /api/inventory/scan/analyze
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   try {
     await requirePermission(PERMISSIONS.INVENTORY_READ)
 
@@ -36,3 +37,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: false, error: { code: 'ERROR', message } }, { status })
   }
 }
+
+export const POST = withService('camera_billing', handlePost)

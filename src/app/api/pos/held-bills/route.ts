@@ -7,10 +7,11 @@ import { requirePermission } from '@/lib/auth/auth-helpers'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { resolveBranchScope } from '@/lib/inventory/branch-access'
 import { createHeldBill, listHeldBills } from '@/lib/sales/sales-service'
+import { withService } from '@/lib/services/with-service'
 import { createHeldBillSchema, heldBillListQuerySchema } from '@/lib/validations/sale'
 
 // GET /api/pos/held-bills?branchId=&limit=
-export async function GET(req: NextRequest) {
+async function handleGet(req: NextRequest) {
   try {
     const user = await requirePermission(PERMISSIONS.SALES_CREATE)
     const query = heldBillListQuerySchema.parse(Object.fromEntries(new URL(req.url).searchParams))
@@ -38,7 +39,7 @@ export async function GET(req: NextRequest) {
 }
 
 // POST /api/pos/held-bills
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   try {
     const user = await requirePermission(PERMISSIONS.SALES_CREATE)
 
@@ -81,3 +82,6 @@ export async function POST(req: NextRequest) {
     )
   }
 }
+
+export const GET = withService('held_bills', handleGet)
+export const POST = withService('held_bills', handlePost)

@@ -5,6 +5,7 @@ import { ZodError } from 'zod'
 import { requirePermission } from '@/lib/auth/auth-helpers'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { getPurchaseReturnById, updatePurchaseReturn } from '@/lib/purchases/purchase-service'
+import { withService } from '@/lib/services/with-service'
 import { updatePurchaseReturnSchema } from '@/lib/validations/purchase'
 
 type RouteParams = { params: { id: string } }
@@ -18,7 +19,7 @@ function errStatus(msg: string) {
 }
 
 // GET /api/purchase-returns/[id]
-export async function GET(_req: NextRequest, { params }: RouteParams) {
+async function handleGet(_req: NextRequest, { params }: RouteParams) {
   try {
     const user = await requirePermission(PERMISSIONS.PURCHASES_READ)
     const purchaseReturn = await getPurchaseReturnById(params.id, user)
@@ -38,7 +39,7 @@ export async function GET(_req: NextRequest, { params }: RouteParams) {
 }
 
 // PATCH /api/purchase-returns/[id]
-export async function PATCH(req: NextRequest, { params }: RouteParams) {
+async function handlePatch(req: NextRequest, { params }: RouteParams) {
   try {
     const user = await requirePermission(PERMISSIONS.RETURNS_APPROVE)
     const body: unknown = await req.json()
@@ -65,3 +66,6 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
     )
   }
 }
+
+export const GET = withService('purchase_returns', handleGet)
+export const PATCH = withService('purchase_returns', handlePatch)

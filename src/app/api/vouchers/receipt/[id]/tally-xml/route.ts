@@ -3,12 +3,13 @@ import { NextResponse } from 'next/server'
 
 import { requirePermission } from '@/lib/auth/auth-helpers'
 import { PERMISSIONS } from '@/lib/constants/permissions'
+import { withService } from '@/lib/services/with-service'
 import { buildReceiptVoucherTallyXml, getReceiptVoucherById } from '@/lib/vouchers/voucher-service'
 
 type RouteParams = { params: { id: string } }
 
 // GET /api/vouchers/receipt/:id/tally-xml
-export async function GET(req: NextRequest, { params }: RouteParams) {
+async function handleGet(req: NextRequest, { params }: RouteParams) {
   try {
     await requirePermission(PERMISSIONS.FINANCE_READ)
     const voucher = await getReceiptVoucherById(params.id)
@@ -49,3 +50,5 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     )
   }
 }
+
+export const GET = withService('tally', handleGet)

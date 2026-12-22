@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import QRCode from 'qrcode'
 import sharp from 'sharp'
 
+import { withService } from '@/lib/services/with-service'
 import {
   getOrCreateSession,
   getSession,
@@ -29,7 +30,7 @@ function getLocalIpAddress(): string {
   return 'localhost'
 }
 
-export async function GET(req: Request) {
+async function handleGet(req: Request) {
   const { searchParams } = new URL(req.url)
   const sessionId = searchParams.get('sessionId')
 
@@ -66,7 +67,7 @@ export async function GET(req: Request) {
   })
 }
 
-export async function POST(req: Request) {
+async function handlePost(req: Request) {
   try {
     const body = await req.json()
     const { sessionId, action, frame, deviceName, productHint, options, analysis: clientAnalysis } = body
@@ -160,3 +161,6 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'Internal server error' }, { status: 500 })
   }
 }
+
+export const GET = withService('camera_billing', handleGet)
+export const POST = withService('camera_billing', handlePost)

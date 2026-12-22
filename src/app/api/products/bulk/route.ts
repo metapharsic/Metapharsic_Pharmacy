@@ -4,9 +4,10 @@ import { NextResponse } from 'next/server'
 import { requirePermission } from '@/lib/auth/auth-helpers'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { executeBulkProductAction } from '@/lib/products/product-service'
+import { withService } from '@/lib/services/with-service'
 
 // POST /api/products/bulk
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   try {
     await requirePermission(PERMISSIONS.PRODUCTS_UPDATE)
 
@@ -38,3 +39,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: false, error: { code: 'ERROR', message } }, { status })
   }
 }
+
+export const POST = withService('product_import', handlePost)

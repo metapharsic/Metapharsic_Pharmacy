@@ -31,6 +31,7 @@ import {
   type BatchStatusRow,
   STATUS_META,
 } from '@/components/batches/batches-table'
+import { useServices } from '@/components/services/services-provider'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -61,6 +62,7 @@ export function BatchesView({
   initialPagination,
   initialSummary,
 }: BatchesViewProps) {
+  const vendorReturnOn = useServices()('purchase_returns')
   const toast = useToast()
 
   const [rows, setRows] = useState<BatchRow[]>(initialRows)
@@ -420,7 +422,7 @@ export function BatchesView({
         rows={rows}
         isLoading={loading}
         onRelocate={(b) => setRelocateBatch(b)}
-        onVendorReturn={(b) => setVendorReturnBatch(b)}
+        onVendorReturn={vendorReturnOn ? (b) => setVendorReturnBatch(b) : undefined}
         onBlock={(b) => setBlockBatch(b)}
       />
 

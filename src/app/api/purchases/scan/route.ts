@@ -7,6 +7,7 @@ import prisma from '@/lib/db/prisma'
 import { assertBranchAccess } from '@/lib/inventory/branch-access'
 import { provisionPurchaseBill } from '@/lib/purchases/purchase-provisioning-service'
 import { parsePurchaseBill } from '@/lib/scanner/purchase-bill-parser'
+import { withService } from '@/lib/services/with-service'
 
 const MAX_FILE_SIZE = 15 * 1024 * 1024 // 15MB
 
@@ -47,7 +48,7 @@ function getErrorStatus(message: string): number {
  * Ingests a purchase bill document (PDF/Image), runs the multi-tier OCR & parsing pipeline,
  * resolves entities, and returns structured preview JSON with confidence and reconciliation metrics.
  */
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   try {
     // 1. Authorization check
     const sessionUser = await requirePermission(PERMISSIONS.PURCHASES_CREATE)
@@ -331,3 +332,5 @@ export async function POST(req: NextRequest) {
     )
   }
 }
+
+export const POST = withService('purchase_scan', handlePost)

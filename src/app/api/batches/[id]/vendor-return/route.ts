@@ -6,12 +6,13 @@ import { requirePermission } from '@/lib/auth/auth-helpers'
 import { processBatchVendorReturn } from '@/lib/batches/batch-service'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import prisma from '@/lib/db/prisma'
+import { withService } from '@/lib/services/with-service'
 import { vendorReturnBatchSchema } from '@/lib/validations/batch'
 
 type RouteParams = { params: { id: string } }
 
 // POST /api/batches/:id/vendor-return — Return batch units to supplier/vendor (RTV)
-export async function POST(req: NextRequest, { params }: RouteParams) {
+async function handlePost(req: NextRequest, { params }: RouteParams) {
   try {
     const user = await requirePermission(PERMISSIONS.BATCHES_DISPOSE)
 
@@ -70,3 +71,5 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ success: false, error: { code: 'ERROR', message } }, { status })
   }
 }
+
+export const POST = withService('purchase_returns', handlePost)

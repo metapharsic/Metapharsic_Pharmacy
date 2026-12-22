@@ -7,6 +7,7 @@ import {
   isCameraDrawerEnabled,
   saveStoreCameraMapping,
 } from '@/lib/camera/camera-drawer-service'
+import { withService } from '@/lib/services/with-service'
 
 const saveMappingSchema = z.object({
   cameraName: z.string().min(1).default('Counter Overhead Camera'),
@@ -24,7 +25,7 @@ function checkAdminRole(user: { roles?: string[]; isSuperAdmin?: boolean }) {
 }
 
 // GET /api/camera/mapping — Fetch camera mapping for the authenticated store admin
-export async function GET() {
+async function handleGet() {
   try {
     const user = await requireAuth()
 
@@ -64,7 +65,7 @@ export async function GET() {
 }
 
 // POST /api/camera/mapping — Save or map camera to this specific user counter
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   try {
     const user = await requireAuth()
 
@@ -126,3 +127,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: false, error: { message: msg } }, { status: 500 })
   }
 }
+
+export const GET = withService('camera_drawer', handleGet)
+export const POST = withService('camera_drawer', handlePost)

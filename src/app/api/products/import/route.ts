@@ -12,8 +12,9 @@ import { PERMISSIONS } from '@/lib/constants/permissions'
 import { MAX_CSV_FILE_SIZE } from '@/lib/constants/product-import'
 import { prisma } from '@/lib/db/prisma'
 import { importProductsFromCsv } from '@/lib/products/product-import'
+import { withService } from '@/lib/services/with-service'
 
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   try {
     const user = await requirePermission(PERMISSIONS.PRODUCTS_IMPORT)
 
@@ -124,3 +125,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: false, error: { code: 'ERROR', message } }, { status })
   }
 }
+
+export const POST = withService('product_import', handlePost)

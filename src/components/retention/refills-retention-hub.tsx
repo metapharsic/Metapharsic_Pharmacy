@@ -22,6 +22,7 @@ import {
   ArrowUpRight,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { ServiceGate, useServices } from '@/components/services/services-provider'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -79,7 +80,9 @@ export function RefillsRetentionHub() {
   const [loading, setLoading] = useState(true)
   const [data, setData] = useState<RefillSummaryData | null>(null)
   const [searchQuery, setSearchQuery] = useState('')
-  const [activeTab, setActiveTab] = useState<'refills' | 'whatsapp' | 'followups' | 'schedules' | 'retention'>('refills')
+  const whatsappOn = useServices()('whatsapp')
+  const [chosenTab, setActiveTab] = useState<'refills' | 'whatsapp' | 'followups' | 'schedules' | 'retention'>('refills')
+  const activeTab = chosenTab === 'whatsapp' && !whatsappOn ? 'refills' : chosenTab
   const [dispatchingId, setDispatchingId] = useState<string | null>(null)
   const [testPhone, setTestPhone] = useState('')
   const [testMessage, setTestMessage] = useState('')
@@ -288,30 +291,32 @@ export function RefillsRetentionHub() {
           </div>
 
           {/* 2. WhatsApp & SMS notifications */}
-          <div
-            onClick={() => setActiveTab('whatsapp')}
-            className={`cursor-pointer rounded-xl border p-3.5 transition-all ${
-              activeTab === 'whatsapp'
-                ? 'border-emerald-500 bg-zinc-900 shadow-md ring-1 ring-emerald-500/50'
-                : 'border-zinc-800 bg-zinc-900/60 hover:border-zinc-700 hover:bg-zinc-900'
-            }`}
-          >
-            <div className="flex items-center gap-2">
-              <span className="text-xl">📲</span>
-              <span className="text-xs font-bold text-zinc-100">
-                WhatsApp &amp; SMS notifications
-              </span>
+          <ServiceGate service="whatsapp">
+            <div
+              onClick={() => setActiveTab('whatsapp')}
+              className={`cursor-pointer rounded-xl border p-3.5 transition-all ${
+                activeTab === 'whatsapp'
+                  ? 'border-emerald-500 bg-zinc-900 shadow-md ring-1 ring-emerald-500/50'
+                  : 'border-zinc-800 bg-zinc-900/60 hover:border-zinc-700 hover:bg-zinc-900'
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                <span className="text-xl">📲</span>
+                <span className="text-xs font-bold text-zinc-100">
+                  WhatsApp &amp; SMS notifications
+                </span>
+              </div>
+              <div className="mt-3 flex items-baseline justify-between">
+                <span className="text-2xl font-extrabold text-white tabular-nums">
+                  Active
+                </span>
+                <span className="text-[10px] text-emerald-400 font-semibold">Gateway Live</span>
+              </div>
+              <p className="text-[10px] text-zinc-400 mt-1">
+                Multi-channel receipts &amp; alerts
+              </p>
             </div>
-            <div className="mt-3 flex items-baseline justify-between">
-              <span className="text-2xl font-extrabold text-white tabular-nums">
-                Active
-              </span>
-              <span className="text-[10px] text-emerald-400 font-semibold">Gateway Live</span>
-            </div>
-            <p className="text-[10px] text-zinc-400 mt-1">
-              Multi-channel receipts &amp; alerts
-            </p>
-          </div>
+          </ServiceGate>
 
           {/* 3. Customer follow-ups */}
           <div
@@ -404,9 +409,11 @@ export function RefillsRetentionHub() {
               {data?.candidates?.length || 0}
             </Badge>
           </TabsTrigger>
-          <TabsTrigger value="whatsapp" className="text-xs font-semibold gap-1.5">
-            <span>📲 WhatsApp Gateway</span>
-          </TabsTrigger>
+          <ServiceGate service="whatsapp">
+            <TabsTrigger value="whatsapp" className="text-xs font-semibold gap-1.5">
+              <span>📲 WhatsApp Gateway</span>
+            </TabsTrigger>
+          </ServiceGate>
           <TabsTrigger value="followups" className="text-xs font-semibold gap-1.5">
             <span>👥 Customer Follow-ups</span>
             <Badge variant="secondary" className="text-[10px] h-4 px-1.5">
@@ -519,24 +526,26 @@ export function RefillsRetentionHub() {
                           </td>
                           <td className="p-3 text-right">
                             <div className="flex items-center justify-end gap-1.5">
-                              <Button
-                                size="sm"
-                                disabled={dispatchingId === c.id}
-                                onClick={() => handleSendReminder(c)}
-                                className="h-7 px-2.5 text-[11px] gap-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold"
-                              >
-                                <Send className="h-3 w-3" />
-                                {dispatchingId === c.id ? 'Sending...' : 'Send WhatsApp'}
-                              </Button>
-                              <a
-                                href={c.waLink}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center justify-center h-7 w-7 rounded-md border border-input hover:bg-accent text-muted-foreground hover:text-foreground"
-                                title="Open wa.me link"
-                              >
-                                <ExternalLink className="h-3.5 w-3.5" />
-                              </a>
+                              <ServiceGate service="whatsapp">
+                                <Button
+                                  size="sm"
+                                  disabled={dispatchingId === c.id}
+                                  onClick={() => handleSendReminder(c)}
+                                  className="h-7 px-2.5 text-[11px] gap-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold"
+                                >
+                                  <Send className="h-3 w-3" />
+                                  {dispatchingId === c.id ? 'Sending...' : 'Send WhatsApp'}
+                                </Button>
+                                <a
+                                  href={c.waLink}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center justify-center h-7 w-7 rounded-md border border-input hover:bg-accent text-muted-foreground hover:text-foreground"
+                                  title="Open wa.me link"
+                                >
+                                  <ExternalLink className="h-3.5 w-3.5" />
+                                </a>
+                              </ServiceGate>
                             </div>
                           </td>
                         </tr>
@@ -703,24 +712,26 @@ export function RefillsRetentionHub() {
                           </td>
                           <td className="p-3 text-right">
                             <div className="flex items-center justify-end gap-1.5">
-                              <Button
-                                size="sm"
-                                disabled={dispatchingId === f.id}
-                                onClick={() => handleSendFollowUp(f)}
-                                className="h-7 px-2.5 text-[11px] gap-1 bg-purple-600 hover:bg-purple-500 text-white font-bold"
-                              >
-                                <Send className="h-3 w-3" />
-                                {dispatchingId === f.id ? 'Sending...' : 'Check-in'}
-                              </Button>
-                              <a
-                                href={f.waLink}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center justify-center h-7 w-7 rounded-md border border-input hover:bg-accent text-muted-foreground hover:text-foreground"
-                                title="Open wa.me link"
-                              >
-                                <ExternalLink className="h-3.5 w-3.5" />
-                              </a>
+                              <ServiceGate service="whatsapp">
+                                <Button
+                                  size="sm"
+                                  disabled={dispatchingId === f.id}
+                                  onClick={() => handleSendFollowUp(f)}
+                                  className="h-7 px-2.5 text-[11px] gap-1 bg-purple-600 hover:bg-purple-500 text-white font-bold"
+                                >
+                                  <Send className="h-3 w-3" />
+                                  {dispatchingId === f.id ? 'Sending...' : 'Check-in'}
+                                </Button>
+                                <a
+                                  href={f.waLink}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center justify-center h-7 w-7 rounded-md border border-input hover:bg-accent text-muted-foreground hover:text-foreground"
+                                  title="Open wa.me link"
+                                >
+                                  <ExternalLink className="h-3.5 w-3.5" />
+                                </a>
+                              </ServiceGate>
                             </div>
                           </td>
                         </tr>

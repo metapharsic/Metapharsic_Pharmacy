@@ -9,6 +9,7 @@ import {
   getLowStockCandidates,
   generateLowStockPurchaseOrders,
 } from '@/lib/purchases/auto-po-service'
+import { withService } from '@/lib/services/with-service'
 
 const generateAutoPoSchema = z.object({
   branchId: z.string().optional(),
@@ -33,7 +34,7 @@ function errStatus(msg: string) {
   return 400
 }
 
-export async function GET(req: NextRequest) {
+async function handleGet(req: NextRequest) {
   try {
     const user = await requirePermission(PERMISSIONS.PURCHASES_READ)
     const branchId = req.nextUrl.searchParams.get('branchId') ?? undefined
@@ -68,7 +69,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   try {
     const user = await requirePermission(PERMISSIONS.PURCHASES_CREATE)
     const body: unknown = await req.json().catch(() => ({}))
@@ -114,3 +115,6 @@ export async function POST(req: NextRequest) {
     )
   }
 }
+
+export const GET = withService('purchase_planning', handleGet)
+export const POST = withService('purchase_planning', handlePost)

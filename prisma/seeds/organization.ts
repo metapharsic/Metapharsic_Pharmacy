@@ -118,6 +118,21 @@ export async function seedSaasControlPlane(prisma: PrismaClient) {
     }
   }
 
+  // The old camera switch became the camera_drawer service. Move it once, then drop the old key.
+  const oldCameraKey = 'FEATURE_CAMERA_DRAWER_INTELLIGENCE'
+  const oldCamera = await prisma.organizationSetting.findMany({ where: { key: oldCameraKey } })
+  await prisma.serviceSetting.createMany({
+    data: oldCamera.map((s) => ({
+      level: 'SHOP',
+      targetId: s.organizationId,
+      organizationId: s.organizationId,
+      serviceKey: 'camera_drawer',
+      enabled: s.value === 'true',
+    })),
+    skipDuplicates: true,
+  })
+  await prisma.organizationSetting.deleteMany({ where: { key: oldCameraKey } })
+
   // Backfill: each organization -> one LegalEntity in its country + Pharmacy subscription
   const orgs = await prisma.organization.findMany({ include: { branches: true, legalEntities: true } })
   for (const org of orgs) {

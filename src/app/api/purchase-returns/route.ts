@@ -5,6 +5,7 @@ import { ZodError } from 'zod'
 import { requirePermission } from '@/lib/auth/auth-helpers'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { createPurchaseReturn, listPurchaseReturns } from '@/lib/purchases/purchase-service'
+import { withService } from '@/lib/services/with-service'
 import { createPurchaseReturnSchema, purchaseReturnListQuerySchema } from '@/lib/validations/purchase'
 
 function errStatus(msg: string) {
@@ -16,7 +17,7 @@ function errStatus(msg: string) {
 }
 
 // GET /api/purchase-returns
-export async function GET(req: NextRequest) {
+async function handleGet(req: NextRequest) {
   try {
     const user = await requirePermission(PERMISSIONS.PURCHASES_READ)
     const query = purchaseReturnListQuerySchema.parse(Object.fromEntries(req.nextUrl.searchParams))
@@ -31,7 +32,7 @@ export async function GET(req: NextRequest) {
 }
 
 // POST /api/purchase-returns
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   try {
     const user = await requirePermission(PERMISSIONS.RETURNS_CREATE)
     const body: unknown = await req.json()
@@ -45,3 +46,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: false, error: { code: 'ERROR', message } }, { status: errStatus(message) })
   }
 }
+
+export const GET = withService('purchase_returns', handleGet)
+export const POST = withService('purchase_returns', handlePost)

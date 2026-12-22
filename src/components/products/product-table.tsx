@@ -169,12 +169,12 @@ function useColumns(
               {genericName && (
                 <span className="text-xs text-muted-foreground">{genericName}</span>
               )}
-              {genericName && (
+              {genericName && onFindSubstitutes && (
                 <button
                   type="button"
                   onClick={(e) => {
                     e.stopPropagation()
-                    onFindSubstitutes?.(row.original)
+                    onFindSubstitutes(row.original)
                   }}
                   className="inline-flex items-center gap-0.5 text-[10px] text-primary hover:text-primary/80 hover:underline font-medium"
                   title={isAr ? 'البحث عن البدائل والمكافئات الحيوية' : 'Find equivalent generic salt substitutes'}

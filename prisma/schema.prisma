@@ -237,6 +237,7 @@ model Organization {
   territories        Territory[]
   zones              Zone[]
   onboardingCases    OnboardingCase[]
+  serviceSettings    ServiceSetting[]
 
   // Phase 7 (workbook §19, D20): data placement. SHARED = platform database.
   // DEDICATED = business data in its own database; the URL is read from the
@@ -2145,6 +2146,7 @@ model OnboardingCase {
   postalCode         String?
   planCode           String    @default("BASIC")
   details            Json? // extra country-specific answers
+  services           Json? // services picked for this shop: { serviceKey: true | false }
   reviewerNote       String?
   ownerAcceptedAt    DateTime?
   ownerAcceptedBy    String?
@@ -2392,4 +2394,25 @@ model DrTestRun {
 
   @@index([kind, startedAt])
   @@map("dr_test_runs")
+}
+
+// Which services a shop may use (src/lib/services/service-catalog.ts). No row = not decided at that
+// level. COUNTRY rows are the default for a country and have no organization; a SHOP row beats them;
+// REGION, TERRITORY, ZONE and BRANCH rows only ever switch a service off inside the shop.
+model ServiceSetting {
+  id             String   @id @default(cuid())
+  organizationId String?
+  level          String // COUNTRY, SHOP, REGION, TERRITORY, ZONE, BRANCH
+  targetId       String // country code, or the id of the organization, region, territory, zone or branch
+  serviceKey     String
+  enabled        Boolean
+  updatedById    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([level, targetId, serviceKey])
+  @@index([organizationId])
+  @@map("service_settings")
 }

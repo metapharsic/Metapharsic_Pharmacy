@@ -14,6 +14,7 @@ import {
   UserCheck,
 } from 'lucide-react'
 
+import { ServiceGate, useServices } from '@/components/services/services-provider'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -127,6 +128,7 @@ export function BillFinalizeDialog({
   const [newDocName, setNewDocName] = useState('')
   const [newDocReg, setNewDocReg] = useState('')
   const [newDocClinic, setNewDocClinic] = useState('')
+  const commissionsOn = useServices()('doctor_commissions')
   const [newDocCommission, setNewDocCommission] = useState(5)
   const [savingDoc, setSavingDoc] = useState(false)
 
@@ -183,7 +185,7 @@ export function BillFinalizeDialog({
           name: newDocName.trim(),
           regNumber: newDocReg.trim() || undefined,
           clinicName: newDocClinic.trim() || undefined,
-          commissionPercent: newDocCommission,
+          commissionPercent: commissionsOn ? newDocCommission : 0,
         }),
       })
       const json = await res.json()
@@ -269,7 +271,7 @@ export function BillFinalizeDialog({
                     {d.clinicName && (
                       <span className="ml-1.5 text-muted-foreground">({d.clinicName})</span>
                     )}
-                    {d.commissionPercent > 0 && (
+                    {commissionsOn && d.commissionPercent > 0 && (
                       <span className="ml-2 font-mono text-emerald-600">
                         [{d.commissionPercent}% {isAr ? 'عمولة' : 'Comm.'}]
                       </span>
@@ -279,7 +281,7 @@ export function BillFinalizeDialog({
               </SelectContent>
             </Select>
 
-            {selectedDoctor && selectedDoctor.commissionPercent > 0 && (
+            {commissionsOn && selectedDoctor && selectedDoctor.commissionPercent > 0 && (
               <div className="flex items-center justify-between pt-1 font-mono text-[11px] text-emerald-700 dark:text-emerald-400">
                 <span>{isAr ? `نسبة العمولة: ${selectedDoctor.commissionPercent}%` : `Commission Rate: ${selectedDoctor.commissionPercent}%`}</span>
                 <span className="font-bold">
@@ -545,17 +547,19 @@ export function BillFinalizeDialog({
                 className="h-8 text-xs"
               />
             </div>
-            <div className="space-y-1">
-              <Label className="text-xs">{isAr ? 'نسبة العمولة (%)' : 'Commission Rate (%)'}</Label>
-              <Input
-                type="number"
-                min="0"
-                max="100"
-                value={newDocCommission}
-                onChange={(e) => setNewDocCommission(parseFloat(e.target.value) || 0)}
-                className="h-8 text-right font-mono text-xs"
-              />
-            </div>
+            <ServiceGate service="doctor_commissions">
+              <div className="space-y-1">
+                <Label className="text-xs">{isAr ? 'نسبة العمولة (%)' : 'Commission Rate (%)'}</Label>
+                <Input
+                  type="number"
+                  min="0"
+                  max="100"
+                  value={newDocCommission}
+                  onChange={(e) => setNewDocCommission(parseFloat(e.target.value) || 0)}
+                  className="h-8 text-right font-mono text-xs"
+                />
+              </div>
+            </ServiceGate>
           </div>
 
           <DialogFooter className="gap-2">

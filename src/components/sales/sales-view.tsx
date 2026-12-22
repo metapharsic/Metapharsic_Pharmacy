@@ -55,6 +55,7 @@ import {
   SalesTable,
   type SalesRow,
 } from '@/components/sales/sales-table'
+import { ServiceGate } from '@/components/services/services-provider'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -439,21 +440,25 @@ export function SalesView({
 
         <div className="flex items-center gap-2">
           {isAdmin && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setWhatsappDialogOpen(true)}
-              className="h-8 text-xs font-semibold gap-1.5 border-emerald-500/40 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/10 shadow-xs"
-              title="Preview & dispatch daily closing WhatsApp report"
-            >
-              <MessageSquare className="h-3.5 w-3.5 text-emerald-600" />
-              <span>EOD WhatsApp Report</span>
-            </Button>
+            <ServiceGate service="whatsapp">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setWhatsappDialogOpen(true)}
+                className="h-8 text-xs font-semibold gap-1.5 border-emerald-500/40 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/10 shadow-xs"
+                title="Preview & dispatch daily closing WhatsApp report"
+              >
+                <MessageSquare className="h-3.5 w-3.5 text-emerald-600" />
+                <span>EOD WhatsApp Report</span>
+              </Button>
+            </ServiceGate>
           )}
 
-          <Button variant="outline" size="sm" asChild className="h-8 text-xs font-medium">
-            <Link href={ROUTES.TALLY}>Ledger Sync</Link>
-          </Button>
+          <ServiceGate service="tally">
+            <Button variant="outline" size="sm" asChild className="h-8 text-xs font-medium">
+              <Link href={ROUTES.TALLY}>Ledger Sync</Link>
+            </Button>
+          </ServiceGate>
 
           <Button size="sm" asChild className="h-8 text-xs font-semibold">
             <Link href={ROUTES.POS}>New Sale</Link>

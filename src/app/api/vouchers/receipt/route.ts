@@ -5,6 +5,7 @@ import { ZodError } from 'zod'
 import { requirePermission } from '@/lib/auth/auth-helpers'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { assertPeriodOpen } from '@/lib/finance/period-lock-service'
+import { withService } from '@/lib/services/with-service'
 import { createReceiptVoucher, getReceiptVouchers } from '@/lib/vouchers/voucher-service'
 import { createReceiptVoucherSchema, receiptVoucherQuerySchema } from '@/lib/vouchers/voucher-validations'
 
@@ -16,7 +17,7 @@ function errStatus(msg: string) {
 }
 
 // GET /api/vouchers/receipt
-export async function GET(req: NextRequest) {
+async function handleGet(req: NextRequest) {
   try {
     const user = await requirePermission(PERMISSIONS.FINANCE_READ)
     const searchParams = Object.fromEntries(req.nextUrl.searchParams)
@@ -55,7 +56,7 @@ export async function GET(req: NextRequest) {
 }
 
 // POST /api/vouchers/receipt
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   try {
     const user = await requirePermission(PERMISSIONS.FINANCE_MANAGE)
     const body: unknown = await req.json()
@@ -101,3 +102,6 @@ export async function POST(req: NextRequest) {
     )
   }
 }
+
+export const GET = withService('receipt_vouchers', handleGet)
+export const POST = withService('receipt_vouchers', handlePost)

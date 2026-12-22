@@ -37,6 +37,7 @@ import { EditSaleDialog } from '@/components/sales/edit-sale-dialog'
 import { SaleInvoiceDialog } from '@/components/sales/sale-invoice-dialog'
 import type { SalesRow } from '@/components/sales/sales-table'
 import { SettlePaymentDialog } from '@/components/sales/settle-payment-dialog'
+import { ServiceGate } from '@/components/services/services-provider'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import {
@@ -945,12 +946,14 @@ export function SaleBillDetailDialog({
             )}
 
             {saleId && (
-              <Button asChild size="sm" variant="outline" className="text-xs gap-1">
-                <Link href={`${ROUTES.SALE_RETURNS_NEW}?saleId=${saleId}`}>
-                  <RotateCcw className="h-3.5 w-3.5" />
-                  Process Return
-                </Link>
-              </Button>
+              <ServiceGate service="sales_returns">
+                <Button asChild size="sm" variant="outline" className="text-xs gap-1">
+                  <Link href={`${ROUTES.SALE_RETURNS_NEW}?saleId=${saleId}`}>
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Process Return
+                  </Link>
+                </Button>
+              </ServiceGate>
             )}
             <Button size="sm" onClick={() => onOpenChange(false)}>
               Close

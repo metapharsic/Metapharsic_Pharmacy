@@ -5,9 +5,10 @@ import { requirePermission } from '@/lib/auth/auth-helpers'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { resolveBranchScope } from '@/lib/inventory/branch-access'
 import { getDeadStockReport } from '@/lib/inventory/inventory-analytics-service'
+import { withService } from '@/lib/services/with-service'
 
 // GET /api/inventory/dead-stock?branchId=&thresholdDays=
-export async function GET(req: NextRequest) {
+async function handleGet(req: NextRequest) {
   try {
     const user = await requirePermission(PERMISSIONS.INVENTORY_READ)
     const { searchParams } = new URL(req.url)
@@ -33,3 +34,5 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ success: false, error: { code: 'ERROR', message } }, { status })
   }
 }
+
+export const GET = withService('dead_stock', handleGet)

@@ -5,11 +5,12 @@ import { requireAnyPermission } from '@/lib/auth/auth-helpers'
 import { requireTenantContext } from '@/lib/auth/tenant-context'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { CONSOLIDATION_LEVELS, getConsolidatedReport, type ConsolidationLevel } from '@/lib/reports/consolidated-report-service'
+import { withService } from '@/lib/services/with-service'
 
 export const dynamic = 'force-dynamic'
 
 // GET /api/reports/consolidated?from=YYYY-MM-DD&to=YYYY-MM-DD&level=country|legalEntity|region|territory|zone|branch&currency=USD
-export async function GET(req: NextRequest) {
+async function handleGet(req: NextRequest) {
   try {
     await requireAnyPermission([PERMISSIONS.REPORTS_FINANCIAL, PERMISSIONS.REPORTS_SALES])
     const tenant = await requireTenantContext(req)
@@ -38,3 +39,5 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ success: false, error: { code: 'ERROR', message } }, { status })
   }
 }
+
+export const GET = withService('consolidated_reports', handleGet)

@@ -4,6 +4,7 @@ import Link from 'next/link'
 
 import { OwnerWhatsAppDigestCard } from '@/components/reports/owner-whatsapp-digest-card'
 import { ReportsHubClient } from '@/components/reports/reports-hub-client'
+import { PageGate, ServiceGate } from '@/components/services/services-provider'
 import { Card, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 
 export const metadata: Metadata = { title: 'Reports & Analytics Hub | PharmaCare' }
@@ -55,7 +56,9 @@ export default function ReportsAnalyticsPage() {
       </div>
 
       {/* Automated 11:30 PM Owner WhatsApp Closing Digest */}
-      <OwnerWhatsAppDigestCard />
+      <ServiceGate service="whatsapp">
+        <OwnerWhatsAppDigestCard />
+      </ServiceGate>
 
       {/* Main Unified Reports Hub */}
       <ReportsHubClient />
@@ -65,19 +68,21 @@ export default function ReportsAnalyticsPage() {
         <h3 className="text-sm font-semibold text-foreground">Specialized Regulatory Registers</h3>
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {specializedReports.map((report) => (
-            <Link key={report.href} href={report.href}>
-              <Card className="h-full cursor-pointer transition-all hover:border-teal-500/50 hover:bg-muted/30">
-                <CardHeader className="space-y-1.5 p-4">
-                  <div className="flex items-center gap-2">
-                    <report.icon className="h-4 w-4 text-teal-600 dark:text-teal-400" />
-                    <CardTitle className="text-sm font-semibold text-foreground">
-                      {report.title}
-                    </CardTitle>
-                  </div>
-                  <CardDescription className="text-xs">{report.description}</CardDescription>
-                </CardHeader>
-              </Card>
-            </Link>
+            <PageGate key={report.href} href={report.href}>
+              <Link href={report.href}>
+                <Card className="h-full cursor-pointer transition-all hover:border-teal-500/50 hover:bg-muted/30">
+                  <CardHeader className="space-y-1.5 p-4">
+                    <div className="flex items-center gap-2">
+                      <report.icon className="h-4 w-4 text-teal-600 dark:text-teal-400" />
+                      <CardTitle className="text-sm font-semibold text-foreground">
+                        {report.title}
+                      </CardTitle>
+                    </div>
+                    <CardDescription className="text-xs">{report.description}</CardDescription>
+                  </CardHeader>
+                </Card>
+              </Link>
+            </PageGate>
           ))}
         </div>
       </div>

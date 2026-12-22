@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import prisma from '@/lib/db/prisma'
 import { requireAuth } from '@/lib/auth/auth-helpers'
+import { withService } from '@/lib/services/with-service'
 import { resolveTenantTerritory } from '@/lib/territory/tenant-territory'
 import { getTerritory, TerritoryCode } from '@/lib/territory/territory-config'
 
@@ -20,7 +21,7 @@ const statementQuerySchema = z.object({
 })
 
 // GET /api/finance/statements — Admin Statutory Statement Generator
-export async function GET(req: NextRequest) {
+async function handleGet(req: NextRequest) {
   try {
     const user = await requireAuth()
 
@@ -301,3 +302,5 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ success: false, error: { message: msg } }, { status: 500 })
   }
 }
+
+export const GET = withService('accounts', handleGet)

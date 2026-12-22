@@ -27,6 +27,7 @@ import { useEffect, useState } from 'react'
 import { useFieldArray, useForm } from 'react-hook-form'
 import type { z } from 'zod'
 
+import { ServiceGate } from '@/components/services/services-provider'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -534,14 +535,16 @@ export function ProductForm({ initialData, onSuccess, onCancel, successHref }: P
             </div>
 
             <div className="flex items-center gap-2 self-end sm:self-auto">
-              <Button
-                type="button"
-                size="sm"
-                onClick={() => setScannerOpen(true)}
-                className="bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white text-xs font-semibold gap-1.5 shadow-sm"
-              >
-                <Sparkles className="h-3.5 w-3.5" /> Open AI Strip & Barcode Scanner
-              </Button>
+              <ServiceGate service="camera_billing">
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={() => setScannerOpen(true)}
+                  className="bg-gradient-to-r from-violet-600 to-indigo-600 hover:from-violet-500 hover:to-indigo-500 text-white text-xs font-semibold gap-1.5 shadow-sm"
+                >
+                  <Sparkles className="h-3.5 w-3.5" /> Open AI Strip & Barcode Scanner
+                </Button>
+              </ServiceGate>
             </div>
           </div>
 

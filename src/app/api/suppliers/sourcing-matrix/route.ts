@@ -3,10 +3,11 @@ import { NextResponse } from 'next/server'
 
 import { requirePermission } from '@/lib/auth/auth-helpers'
 import { PERMISSIONS } from '@/lib/constants/permissions'
+import { withService } from '@/lib/services/with-service'
 import { getSupplierProductSourcingMatrix } from '@/lib/suppliers/supplier-management-service'
 
 // GET /api/suppliers/sourcing-matrix?productId=...
-export async function GET(req: NextRequest) {
+async function handleGet(req: NextRequest) {
   try {
     const user = await requirePermission(PERMISSIONS.SUPPLIERS_READ)
     const { searchParams } = req.nextUrl
@@ -22,3 +23,5 @@ export async function GET(req: NextRequest) {
     )
   }
 }
+
+export const GET = withService('purchase_planning', handleGet)

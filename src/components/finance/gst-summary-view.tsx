@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import * as React from 'react'
 import { toast } from 'sonner'
 
+import { ServiceGate } from '@/components/services/services-provider'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -265,41 +266,43 @@ export function GstSummaryView({
             {syncLoading ? 'Syncing...' : 'Sync Transactions'}
           </Button>
 
-          <Dialog open={fileDialogOpen} onOpenChange={setFileDialogOpen}>
-            <DialogTrigger asChild>
-              <Button variant="default" size="sm">
-                <FileCheck2 className="mr-2 h-4 w-4" />
-                File Period
-              </Button>
-            </DialogTrigger>
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>File {taxLabel} Return Period</DialogTitle>
-                <DialogDescription>
-                  Lock and mark all {taxLabel} transactions for the return period as filed.
-                </DialogDescription>
-              </DialogHeader>
-              <form onSubmit={handleFileReturn} className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="period">Return Period (MM-YYYY)</Label>
-                  <Input
-                    id="period"
-                    placeholder="e.g. 09-2026"
-                    value={returnPeriod}
-                    onChange={(e) => setReturnPeriod(e.target.value)}
-                  />
-                </div>
-                <DialogFooter>
-                  <Button type="button" variant="outline" onClick={() => setFileDialogOpen(false)}>
-                    Cancel
-                  </Button>
-                  <Button type="submit" disabled={fileLoading}>
-                    {fileLoading ? 'Filing...' : 'Confirm Filing'}
-                  </Button>
-                </DialogFooter>
-              </form>
-            </DialogContent>
-          </Dialog>
+          <ServiceGate service="tax_filing">
+            <Dialog open={fileDialogOpen} onOpenChange={setFileDialogOpen}>
+              <DialogTrigger asChild>
+                <Button variant="default" size="sm">
+                  <FileCheck2 className="mr-2 h-4 w-4" />
+                  File Period
+                </Button>
+              </DialogTrigger>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>File {taxLabel} Return Period</DialogTitle>
+                  <DialogDescription>
+                    Lock and mark all {taxLabel} transactions for the return period as filed.
+                  </DialogDescription>
+                </DialogHeader>
+                <form onSubmit={handleFileReturn} className="space-y-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="period">Return Period (MM-YYYY)</Label>
+                    <Input
+                      id="period"
+                      placeholder="e.g. 09-2026"
+                      value={returnPeriod}
+                      onChange={(e) => setReturnPeriod(e.target.value)}
+                    />
+                  </div>
+                  <DialogFooter>
+                    <Button type="button" variant="outline" onClick={() => setFileDialogOpen(false)}>
+                      Cancel
+                    </Button>
+                    <Button type="submit" disabled={fileLoading}>
+                      {fileLoading ? 'Filing...' : 'Confirm Filing'}
+                    </Button>
+                  </DialogFooter>
+                </form>
+              </DialogContent>
+            </Dialog>
+          </ServiceGate>
 
           {showReportAction && (
             <Button asChild variant="outline" size="sm">

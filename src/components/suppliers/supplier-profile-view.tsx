@@ -34,6 +34,7 @@ import {
   Wallet,
 } from 'lucide-react'
 
+import { ServiceGate } from '@/components/services/services-provider'
 import { SupplierFormDialog } from '@/components/suppliers/supplier-form'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -119,12 +120,14 @@ export function SupplierProfileView({ initialProfile }: SupplierProfileViewProps
             </Button>
           )}
 
-          <Link href={`/purchases/returns/new?supplierId=${basicDetails.id}`}>
-            <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs border-rose-500/30 text-rose-600 hover:bg-rose-500/10">
-              <RotateCcw className="h-3.5 w-3.5" />
-              Debit Note
-            </Button>
-          </Link>
+          <ServiceGate service="purchase_returns">
+            <Link href={`/purchases/returns/new?supplierId=${basicDetails.id}`}>
+              <Button variant="outline" size="sm" className="h-8 gap-1.5 text-xs border-rose-500/30 text-rose-600 hover:bg-rose-500/10">
+                <RotateCcw className="h-3.5 w-3.5" />
+                Debit Note
+              </Button>
+            </Link>
+          </ServiceGate>
 
           <Button
             variant="outline"

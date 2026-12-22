@@ -4,9 +4,10 @@ import { ZodError } from 'zod'
 import { requirePermission } from '@/lib/auth/auth-helpers'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { fileGstReturnPeriod } from '@/lib/finance/gst-service'
+import { withService } from '@/lib/services/with-service'
 import { fileGstPeriodSchema } from '@/lib/validations/finance'
 
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   try {
     const user = await requirePermission(PERMISSIONS.GST_MANAGE)
     const body: unknown = await req.json()
@@ -39,3 +40,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: false, error: { code: 'ERROR', message } }, { status })
   }
 }
+
+export const POST = withService('tax_filing', handlePost)

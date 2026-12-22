@@ -26,6 +26,7 @@ import {
   X,
 } from 'lucide-react'
 
+import { ServiceGate } from '@/components/services/services-provider'
 import { SourcingMatrixModal } from '@/components/suppliers/sourcing-matrix-modal'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -650,16 +651,18 @@ export function NewPurchaseOrderDialog({
               </div>
 
               <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setSourcingModalOpen(true)}
-                  className="h-7.5 gap-1.5 text-xs font-semibold border-primary/40 text-primary hover:bg-primary/10 hidden sm:flex"
-                >
-                  <GitCompare className="h-3.5 w-3.5" />
-                  Compare Sourcing Rates
-                </Button>
+                <ServiceGate service="purchase_planning">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setSourcingModalOpen(true)}
+                    className="h-7.5 gap-1.5 text-xs font-semibold border-primary/40 text-primary hover:bg-primary/10 hidden sm:flex"
+                  >
+                    <GitCompare className="h-3.5 w-3.5" />
+                    Compare Sourcing Rates
+                  </Button>
+                </ServiceGate>
               </div>
             </div>
           </DialogHeader>
@@ -833,19 +836,21 @@ export function NewPurchaseOrderDialog({
 
                         <div className="flex items-center gap-1.5">
                           {item.productId && (
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => {
-                                setSourcingProductId(item.productId)
-                                setSourcingModalOpen(true)
-                              }}
-                              className="h-6.5 text-[10px] text-primary gap-1 hover:bg-primary/10 px-1.5"
-                            >
-                              <GitCompare className="h-3 w-3" />
-                              Compare
-                            </Button>
+                            <ServiceGate service="purchase_planning">
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => {
+                                  setSourcingProductId(item.productId)
+                                  setSourcingModalOpen(true)
+                                }}
+                                className="h-6.5 text-[10px] text-primary gap-1 hover:bg-primary/10 px-1.5"
+                              >
+                                <GitCompare className="h-3 w-3" />
+                                Compare
+                              </Button>
+                            </ServiceGate>
                           )}
 
                           <Button

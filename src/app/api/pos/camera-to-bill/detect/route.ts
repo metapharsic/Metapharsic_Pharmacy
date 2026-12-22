@@ -4,6 +4,7 @@ import sharp from 'sharp'
 
 import { getSession } from '@/lib/auth/auth-helpers'
 import prisma from '@/lib/db/prisma'
+import { withService } from '@/lib/services/with-service'
 import {
   MultiItemDetector,
   type DetectedCounterItem,
@@ -30,7 +31,7 @@ export interface ResolvedCounterItem extends DetectedCounterItem {
  * counts remaining tablet pockets, verifies FEFO batches, checks Schedule H/H1,
  * and formats items for immediate POS cart ingestion.
  */
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   try {
     const session = await getSession()
     if (!session?.user?.id) {
@@ -171,3 +172,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: false, error: message }, { status: 500 })
   }
 }
+
+export const POST = withService('camera_billing', handlePost)

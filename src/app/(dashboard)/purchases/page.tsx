@@ -4,6 +4,7 @@ import { Building2, FileSpreadsheet, Plus } from 'lucide-react'
 
 import type { PurchaseRow } from '@/components/purchases/purchases-table'
 import { PurchasesView } from '@/components/purchases/purchases-view'
+import { ServiceGate } from '@/components/services/services-provider'
 import { Button } from '@/components/ui/button'
 import { can, getSession } from '@/lib/auth/auth-helpers'
 import { PERMISSIONS } from '@/lib/constants/permissions'
@@ -53,18 +54,22 @@ export default async function PurchaseOrdersPage() {
           </p>
         </div>
         <div className="flex items-center gap-2">
-          <Button asChild variant="outline" className="gap-1.5 border-emerald-500/40 hover:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">
-            <Link href={ROUTES.PURCHASES_SCAN}>
-              <FileSpreadsheet className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-              <span>Scan Purchase Bill</span>
-            </Link>
-          </Button>
-          <Button asChild variant="outline" className="gap-1.5 border-primary/40 hover:bg-primary/10">
-            <Link href="/purchases/agency">
-              <Building2 className="h-4 w-4 text-primary" />
-              <span>Agency &amp; Distributor Bills</span>
-            </Link>
-          </Button>
+          <ServiceGate service="purchase_scan">
+            <Button asChild variant="outline" className="gap-1.5 border-emerald-500/40 hover:bg-emerald-500/10 text-emerald-700 dark:text-emerald-400">
+              <Link href={ROUTES.PURCHASES_SCAN}>
+                <FileSpreadsheet className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                <span>Scan Purchase Bill</span>
+              </Link>
+            </Button>
+          </ServiceGate>
+          <ServiceGate service="agency_bills">
+            <Button asChild variant="outline" className="gap-1.5 border-primary/40 hover:bg-primary/10">
+              <Link href="/purchases/agency">
+                <Building2 className="h-4 w-4 text-primary" />
+                <span>Agency &amp; Distributor Bills</span>
+              </Link>
+            </Button>
+          </ServiceGate>
           <Button asChild className="gap-1.5">
             <Link href={ROUTES.PURCHASES_NEW}>
               <Plus className="h-4 w-4" />

@@ -11,6 +11,7 @@
  */
 
 import { prisma } from '@/lib/db/prisma'
+import { isServiceOnForShop, ServiceOffError } from '@/lib/services/service-access'
 
 export interface WhatsAppSendOptions {
   toPhone: string
@@ -71,6 +72,10 @@ export class WhatsAppService {
    */
   static async sendMessage(options: WhatsAppSendOptions): Promise<WhatsAppSendResult> {
     const { toPhone, message } = options
+    // Messages without a shop (login codes, licence notices) are Metapharsic's own and always go
+    if (options.organizationId && !(await isServiceOnForShop(options.organizationId, 'whatsapp'))) {
+      throw new ServiceOffError('whatsapp')
+    }
     const { e164, cleanDigits } = normalizePhoneNumber(toPhone)
     const waMeLink = generateWaMeLink(toPhone, message)
     const timestamp = new Date().toISOString()

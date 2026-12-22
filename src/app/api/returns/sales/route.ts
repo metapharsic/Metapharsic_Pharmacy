@@ -5,6 +5,7 @@ import { ZodError } from 'zod'
 import { requirePermission } from '@/lib/auth/auth-helpers'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { createSaleReturn, listSaleReturns } from '@/lib/returns/sale-return-service'
+import { withService } from '@/lib/services/with-service'
 import { createSaleReturnSchema, saleReturnQuerySchema } from '@/lib/validations/sale-return'
 
 function errStatus(msg: string) {
@@ -15,7 +16,7 @@ function errStatus(msg: string) {
   return 400
 }
 
-export async function GET(req: NextRequest) {
+async function handleGet(req: NextRequest) {
   try {
     const user = await requirePermission(PERMISSIONS.RETURNS_READ)
     const query = saleReturnQuerySchema.parse(Object.fromEntries(req.nextUrl.searchParams))
@@ -47,7 +48,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   try {
     const user = await requirePermission(PERMISSIONS.RETURNS_CREATE)
     const body: unknown = await req.json()
@@ -75,3 +76,6 @@ export async function POST(req: NextRequest) {
     )
   }
 }
+
+export const GET = withService('sales_returns', handleGet)
+export const POST = withService('sales_returns', handlePost)

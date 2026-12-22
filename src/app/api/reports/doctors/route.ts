@@ -3,10 +3,11 @@ import { NextResponse } from 'next/server'
 import { requirePermission } from '@/lib/auth/auth-helpers'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { ReportService } from '@/lib/reports/report-service'
+import { withService } from '@/lib/services/with-service'
 
 export const dynamic = 'force-dynamic'
 
-export async function GET(req: NextRequest) {
+async function handleGet(req: NextRequest) {
   try {
     const user = await requirePermission(PERMISSIONS.REPORTS_SALES)
 
@@ -23,3 +24,5 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ success: false, error: { code: 'ERROR', message } }, { status })
   }
 }
+
+export const GET = withService('doctor_commissions', handleGet)

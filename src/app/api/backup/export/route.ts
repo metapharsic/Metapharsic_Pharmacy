@@ -3,8 +3,9 @@ import { getSession } from '@/lib/auth/auth-helpers'
 import prisma from '@/lib/db/prisma'
 import { generateDatabaseBackup } from '@/lib/backup/multi-thread-backup-service'
 import { sendEmail } from '@/lib/auth/email-service'
+import { withService } from '@/lib/services/with-service'
 
-export async function GET(req: NextRequest) {
+async function handleGet(req: NextRequest) {
   try {
     const session = await getSession()
     if (!session?.user) {
@@ -71,7 +72,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   try {
     const session = await getSession()
     if (!session?.user) {
@@ -224,3 +225,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: error.message || 'Backup generation failed' }, { status: 500 })
   }
 }
+
+export const GET = withService('excel_backup', handleGet)
+export const POST = withService('excel_backup', handlePost)

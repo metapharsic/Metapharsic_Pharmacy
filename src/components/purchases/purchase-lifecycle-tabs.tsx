@@ -11,6 +11,9 @@ import {
   Users,
 } from 'lucide-react'
 
+import { useServices } from '@/components/services/services-provider'
+import type { ServiceKey } from '@/lib/services/service-catalog'
+
 export type PurchaseStage =
   | 'overview'
   | 'requisitions'
@@ -22,6 +25,22 @@ export type PurchaseStage =
   | 'agencies'
   | 'returns'
   | 'suppliers'
+
+/** Stages that belong to a service. The others are always there. */
+const STAGE_SERVICE: Partial<Record<PurchaseStage, ServiceKey>> = {
+  requisitions: 'purchase_planning',
+  quotations: 'purchase_planning',
+  agencies: 'agency_bills',
+  returns: 'purchase_returns',
+}
+
+export function usePurchaseStageOn(): (stage: PurchaseStage) => boolean {
+  const isOn = useServices()
+  return (stage) => {
+    const service = STAGE_SERVICE[stage]
+    return !service || isOn(service)
+  }
+}
 
 interface PurchaseLifecycleTabsProps {
   currentStage: PurchaseStage
@@ -44,6 +63,7 @@ export function PurchaseLifecycleTabs({
   onSelectStage,
   counts = {},
 }: PurchaseLifecycleTabsProps) {
+  const stageOn = usePurchaseStageOn()
   const stages: {
     id: PurchaseStage
     label: string
@@ -135,7 +155,7 @@ export function PurchaseLifecycleTabs({
   return (
     <div className="w-full border-b border-border/60 bg-muted/20 pb-1 pt-1 backdrop-blur-sm">
       <div className="flex space-x-1 overflow-x-auto p-1.5 scrollbar-thin">
-        {stages.map((stage) => {
+        {stages.filter((s) => stageOn(s.id)).map((stage) => {
           const Icon = stage.icon
           const isActive = currentStage === stage.id
           return (

@@ -33,6 +33,7 @@ import { NewPurchaseOrderDialog } from '@/components/purchases/new-purchase-orde
 import {
   PurchaseLifecycleTabs,
   type PurchaseStage,
+  usePurchaseStageOn,
 } from '@/components/purchases/purchase-lifecycle-tabs'
 import { PurchasePipelineMetrics } from '@/components/purchases/purchase-pipeline-metrics'
 import { PurchaseRequisitionsView } from '@/components/purchases/purchase-requisitions-view'
@@ -40,6 +41,7 @@ import { PurchaseReturnsView } from '@/components/purchases/purchase-returns-vie
 import { PurchasesTable, type PurchaseRow } from '@/components/purchases/purchases-table'
 import { SupplierPaymentsView } from '@/components/purchases/supplier-payments-view'
 import { SupplierQuotationsMatrix } from '@/components/purchases/supplier-quotations-matrix'
+import { ServiceGate } from '@/components/services/services-provider'
 import { SuppliersView } from '@/components/suppliers/suppliers-view'
 import { ThreeWayMatchHubView } from '@/components/purchases/three-way-match-hub-view'
 import { ThreeWayMatchModal } from '@/components/purchases/three-way-match-modal'
@@ -74,7 +76,9 @@ const STATUS_OPTIONS = [
 export function PurchasesView({ initialRows, initialPagination }: PurchasesViewProps) {
   const toast = useToast()
 
-  const [currentStage, setCurrentStage] = useState<PurchaseStage>('overview')
+  const stageOn = usePurchaseStageOn()
+  const [chosenStage, setCurrentStage] = useState<PurchaseStage>('overview')
+  const currentStage = stageOn(chosenStage) ? chosenStage : 'overview'
   const [pipelineData, setPipelineData] = useState<any | null>(null)
   const [pipelineLoading, setPipelineLoading] = useState(false)
 
@@ -286,6 +290,11 @@ export function PurchasesView({ initialRows, initialPagination }: PurchasesViewP
     }
   }
 
+  const shownPipeline = pipelineData && {
+    ...pipelineData,
+    urgentActions: pipelineData.urgentActions?.filter((a: { targetStage: PurchaseStage }) => stageOn(a.targetStage)),
+  }
+
   // Lifecycle stage badge counters
   const counts = {
     requisitionsPending: pipelineData?.counts?.requisitionsPending ?? 0,
@@ -313,7 +322,7 @@ export function PurchasesView({ initialRows, initialPagination }: PurchasesViewP
       {/* ─── Stage 1: Pipeline Overview ─── */}
       {currentStage === 'overview' && (
         <PurchasePipelineMetrics
-          data={pipelineData}
+          data={shownPipeline}
           loading={pipelineLoading}
           onNavigateToTab={(tab) => handleSelectStage(tab as PurchaseStage)}
           onQuickAction={(action) => {
@@ -359,15 +368,17 @@ export function PurchasesView({ initialRows, initialPagination }: PurchasesViewP
                 ))}
               </SelectContent>
             </Select>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setAutoPoOpen(true)}
-              className="gap-1.5 border-primary/30 text-primary hover:bg-primary/10"
-            >
-              <Sparkles className="h-4 w-4" />
-              Auto-Generate POs
-            </Button>
+            <ServiceGate service="purchase_planning">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setAutoPoOpen(true)}
+                className="gap-1.5 border-primary/30 text-primary hover:bg-primary/10"
+              >
+                <Sparkles className="h-4 w-4" />
+                Auto-Generate POs
+              </Button>
+            </ServiceGate>
             <NewPurchaseOrderDialog
               onSuccess={() => {
                 void loadPos({ reset: true })

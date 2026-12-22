@@ -6,9 +6,10 @@ import { PERMISSIONS } from '@/lib/constants/permissions'
 import prisma from '@/lib/db/prisma'
 import { resolveBranchScope } from '@/lib/inventory/branch-access'
 import { ReportService } from '@/lib/reports/report-service'
+import { withService } from '@/lib/services/with-service'
 
 // GET /api/reports/gross-profit?branchId=&startDate=&endDate=
-export async function GET(req: NextRequest) {
+async function handleGet(req: NextRequest) {
   try {
     const user = await requirePermission(PERMISSIONS.REPORTS_SALES)
     let orgId = user.organizationId || undefined
@@ -68,3 +69,5 @@ export async function GET(req: NextRequest) {
     )
   }
 }
+
+export const GET = withService('profit_reports', handleGet)

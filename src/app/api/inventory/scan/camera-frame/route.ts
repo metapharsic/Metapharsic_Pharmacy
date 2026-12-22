@@ -8,6 +8,7 @@ import { PERMISSIONS } from '@/lib/constants/permissions'
 import { analyzeScannedStrip } from '@/lib/scanner/auto-inventory-service'
 import { processPharmaOcrText } from '@/lib/scanner/pharma-ocr-engine'
 import type { PackagingSurfaceType } from '@/lib/scanner/strip-scanner-types'
+import { withService } from '@/lib/services/with-service'
 
 // Cached server-side Tesseract worker for high-speed local fallback
 let cachedServerWorker: any = null
@@ -139,7 +140,7 @@ Extract the medicine details strictly as valid JSON with no markdown wrapping:
 }
 
 // POST /api/inventory/scan/camera-frame
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   try {
     await requirePermission(PERMISSIONS.INVENTORY_READ)
 
@@ -314,3 +315,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: false, error: { code: 'ERROR', message } }, { status })
   }
 }
+
+export const POST = withService('camera_billing', handlePost)

@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { requireAuth } from '@/lib/auth/auth-helpers'
 import { assertBranchAccess } from '@/lib/inventory/branch-access'
 import { getDoctorCommissions, settleDoctorCommission } from '@/lib/doctors/doctor-service'
+import { withService } from '@/lib/services/with-service'
 
 const settleSchema = z.object({
   commissionId: z.string().min(1, 'Commission ID is required'),
@@ -20,7 +21,7 @@ function errStatus(msg: string) {
 }
 
 // GET /api/doctors/commissions?doctorId=&isPaid=&startDate=&endDate=&page=&limit=
-export async function GET(req: NextRequest) {
+async function handleGet(req: NextRequest) {
   try {
     const user = await requireAuth()
     const { searchParams } = req.nextUrl
@@ -58,7 +59,7 @@ export async function GET(req: NextRequest) {
 }
 
 // POST /api/doctors/commissions (Settle commission)
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   try {
     const user = await requireAuth()
     const body: unknown = await req.json()
@@ -84,3 +85,6 @@ export async function POST(req: NextRequest) {
     )
   }
 }
+
+export const GET = withService('doctor_commissions', handleGet)
+export const POST = withService('doctor_commissions', handlePost)

@@ -49,6 +49,7 @@ import { useSession, signOut } from 'next-auth/react'
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 
+import { usePageOn, useServices } from '@/components/services/services-provider'
 import { Logo } from '@/components/shared/logo'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -56,6 +57,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { ROUTES } from '@/lib/constants/routes'
 import { useI18n } from '@/lib/i18n/i18n-context'
 import type { SupportSessionContext } from '@/lib/auth/support-session'
+import type { ServiceKey } from '@/lib/services/service-catalog'
 import { cn } from '@/lib/utils/cn'
 
 type BadgeVariant = 'default' | 'rose' | 'amber' | 'teal'
@@ -66,6 +68,8 @@ type NavItem = {
   icon: React.ElementType
   permission?: string
   module?: string
+  /** Needed on top of the service that owns the page. */
+  service?: ServiceKey
   badge?: string
   badgeVariant?: BadgeVariant
   children?: Omit<NavItem, 'children'>[]
@@ -165,6 +169,16 @@ const SUPERADMIN_NAV_SECTIONS: NavSection[] = [
   {
     title: 'Tenant Orgs & Licensing',
     items: [
+      {
+        label: 'Chemist Onboarding',
+        href: '/platform?tab=onboarding',
+        icon: ClipboardList,
+      },
+      {
+        label: 'Services On / Off',
+        href: '/platform?tab=services',
+        icon: Layers,
+      },
       {
         label: 'Tenant Chemist Shops',
         href: '/platform?tab=shops',
@@ -331,7 +345,7 @@ const STATIC_NAV_SECTIONS: NavSection[] = [
         badgeVariant: 'teal',
         children: [
           { label: 'Refills & Retention Hub', href: ROUTES.REFILLS, icon: Sparkles, permission: 'sales:read' },
-          { label: 'WhatsApp Automation', href: '/refills?tab=whatsapp', icon: MessageSquare, permission: 'sales:read' },
+          { label: 'WhatsApp Automation', href: '/refills?tab=whatsapp', service: 'whatsapp', icon: MessageSquare, permission: 'sales:read' },
           { label: 'Customer Follow-ups', href: '/refills?tab=followups', icon: Users, permission: 'customers:read' },
           { label: 'Refill Scheduling', href: '/refills?tab=schedules', icon: Calendar, permission: 'sales:read' },
         ],
@@ -499,6 +513,8 @@ function NavItemComponent({ item, depth = 0 }: { item: NavItem; depth?: number }
       'IAM Security Rules': 'سياسات الوصول وأمان IAM',
       'All Staff Entities & Lockout': 'إدارة الموظفين والحسابات المقفلة',
       'Sidebar Module Access': 'صلاحيات الوصول لوحدات النظام',
+      'Chemist Onboarding': 'تسجيل الصيدليات',
+      'Services On / Off': 'تشغيل وإيقاف الخدمات',
       'Tenant Chemist Shops': 'الصيدليات والمتاجر المشتركة',
       '30-Day Subscriptions': 'التراخيص والاشتراكات الشهرية',
       'Platform Financials': 'إيرادات المنصة والاشتراكات',
@@ -732,6 +748,10 @@ export function Sidebar({ supportContext }: { supportContext?: SupportSessionCon
   const isOwner = userRoles.includes('owner')
   const isInSupportMode = Boolean(supportContext?.active)
   const isSuperAdmin = Boolean(session?.user?.isSuperAdmin) && !isInSupportMode
+  const pageOn = usePageOn()
+  const isServiceOn = useServices()
+  const linkOn = (item: Omit<NavItem, 'children'>) =>
+    pageOn(item.href) && (!item.service || isServiceOn(item.service))
 
   const hasAccess = (perm?: string, mod?: string) => {
     if (!mounted) return true
@@ -837,11 +857,13 @@ export function Sidebar({ supportContext }: { supportContext?: SupportSessionCon
                 if (item.module && assignedModules && !assignedModules.includes(item.module) && !isSuperAdmin) {
                   return null
                 }
-                const allowedChildren = item.children.filter((child) => hasAccess(child.permission, child.module || item.module))
+                const allowedChildren = item.children.filter(
+                  (child) => linkOn(child) && hasAccess(child.permission, child.module || item.module)
+                )
                 if (allowedChildren.length === 0) return null
                 return { ...item, children: allowedChildren }
               }
-              return hasAccess(item.permission, item.module) ? item : null
+              return linkOn(item) && hasAccess(item.permission, item.module) ? item : null
             })
             .filter((item): item is NavItem => item !== null)
 

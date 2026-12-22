@@ -5,9 +5,10 @@ import { ZodError } from 'zod'
 import { requirePermission } from '@/lib/auth/auth-helpers'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { createLedgerEntry } from '@/lib/finance/finance-service'
+import { withService } from '@/lib/services/with-service'
 import { createLedgerEntrySchema } from '@/lib/validations/finance'
 
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   try {
     const user = await requirePermission(PERMISSIONS.FINANCE_MANAGE)
     const body: unknown = await req.json()
@@ -40,3 +41,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: false, error: { code: 'ERROR', message } }, { status })
   }
 }
+
+export const POST = withService('accounts', handlePost)

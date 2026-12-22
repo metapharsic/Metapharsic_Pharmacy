@@ -5,6 +5,7 @@ import { z, ZodError } from 'zod'
 import { requirePermission } from '@/lib/auth/auth-helpers'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { consolidateAndConvertPrsToPo } from '@/lib/purchases/purchase-lifecycle-service'
+import { withService } from '@/lib/services/with-service'
 
 const consolidateSchema = z.object({
   prIds: z.array(z.string().min(1)).min(1, 'At least one PR must be selected'),
@@ -21,7 +22,7 @@ function errStatus(msg: string) {
   return 400
 }
 
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   try {
     const user = await requirePermission(PERMISSIONS.PURCHASES_CREATE)
     const body: unknown = await req.json()
@@ -57,3 +58,5 @@ export async function POST(req: NextRequest) {
     )
   }
 }
+
+export const POST = withService('purchase_planning', handlePost)

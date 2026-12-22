@@ -33,6 +33,7 @@ import {
 } from 'lucide-react'
 
 import { AutoPoModal } from '@/components/purchases/auto-po-modal'
+import { ServiceGate } from '@/components/services/services-provider'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -360,14 +361,16 @@ export function AgencyPurchasesView({ initialAgencies }: AgencyPurchasesViewProp
             Refresh Agencies
           </Button>
 
-          <Button
-            size="sm"
-            onClick={() => setAutoPoOpen(true)}
-            className="h-8 gap-1.5 bg-primary text-primary-foreground text-xs shadow-sm font-semibold"
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            Auto-Order From Agencies
-          </Button>
+          <ServiceGate service="purchase_planning">
+            <Button
+              size="sm"
+              onClick={() => setAutoPoOpen(true)}
+              className="h-8 gap-1.5 bg-primary text-primary-foreground text-xs shadow-sm font-semibold"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              Auto-Order From Agencies
+            </Button>
+          </ServiceGate>
         </div>
       </div>
 
@@ -652,16 +655,18 @@ export function AgencyPurchasesView({ initialAgencies }: AgencyPurchasesViewProp
                       Disburse Payment
                     </Button>
 
-                    <Link href={`/purchases/returns/new?supplierId=${selectedAgency.supplierId}`}>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="h-8 text-xs gap-1 border-rose-500/30 text-rose-600 hover:bg-rose-500/10"
-                      >
-                        <RotateCcw className="h-3.5 w-3.5" />
-                        Debit Note
-                      </Button>
-                    </Link>
+                    <ServiceGate service="purchase_returns">
+                      <Link href={`/purchases/returns/new?supplierId=${selectedAgency.supplierId}`}>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="h-8 text-xs gap-1 border-rose-500/30 text-rose-600 hover:bg-rose-500/10"
+                        >
+                          <RotateCcw className="h-3.5 w-3.5" />
+                          Debit Note
+                        </Button>
+                      </Link>
+                    </ServiceGate>
                   </div>
                 </div>
 
@@ -915,14 +920,16 @@ export function AgencyPurchasesView({ initialAgencies }: AgencyPurchasesViewProp
                       <span className="text-xs font-semibold text-muted-foreground">
                         All Formulary Items Supplied by {selectedAgency.name}
                       </span>
-                      <Button
-                        size="sm"
-                        onClick={() => setAutoPoOpen(true)}
-                        className="h-7 text-xs gap-1 bg-primary font-semibold"
-                      >
-                        <Plus className="h-3 w-3" />
-                        Quick Reorder from Distributor
-                      </Button>
+                      <ServiceGate service="purchase_planning">
+                        <Button
+                          size="sm"
+                          onClick={() => setAutoPoOpen(true)}
+                          className="h-7 text-xs gap-1 bg-primary font-semibold"
+                        >
+                          <Plus className="h-3 w-3" />
+                          Quick Reorder from Distributor
+                        </Button>
+                      </ServiceGate>
                     </div>
 
                     {!selectedAgency.suppliedProducts || selectedAgency.suppliedProducts.length === 0 ? (
@@ -967,15 +974,17 @@ export function AgencyPurchasesView({ initialAgencies }: AgencyPurchasesViewProp
                                   {p.batchesCount}
                                 </td>
                                 <td className="py-2 px-3 text-right">
-                                  <Button
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => setAutoPoOpen(true)}
-                                    className="h-6 text-[10px] gap-1 px-2 border-primary/40 text-primary hover:bg-primary/10"
-                                  >
-                                    <Sparkles className="h-2.5 w-2.5" />
-                                    Reorder
-                                  </Button>
+                                  <ServiceGate service="purchase_planning">
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => setAutoPoOpen(true)}
+                                      className="h-6 text-[10px] gap-1 px-2 border-primary/40 text-primary hover:bg-primary/10"
+                                    >
+                                      <Sparkles className="h-2.5 w-2.5" />
+                                      Reorder
+                                    </Button>
+                                  </ServiceGate>
                                 </td>
                               </tr>
                             ))}
@@ -993,16 +1002,18 @@ export function AgencyPurchasesView({ initialAgencies }: AgencyPurchasesViewProp
                       <span className="text-xs font-semibold text-muted-foreground">
                         Purchase Returns & Debit Memos Against {selectedAgency.name}
                       </span>
-                      <Link href={`/purchases/returns/new?supplierId=${selectedAgency.supplierId}`}>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          className="h-7 text-xs gap-1 border-rose-500/40 text-rose-600 hover:bg-rose-500/10 font-semibold"
-                        >
-                          <Plus className="h-3 w-3" />
-                          Create New Debit Note
-                        </Button>
-                      </Link>
+                      <ServiceGate service="purchase_returns">
+                        <Link href={`/purchases/returns/new?supplierId=${selectedAgency.supplierId}`}>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-7 text-xs gap-1 border-rose-500/40 text-rose-600 hover:bg-rose-500/10 font-semibold"
+                          >
+                            <Plus className="h-3 w-3" />
+                            Create New Debit Note
+                          </Button>
+                        </Link>
+                      </ServiceGate>
                     </div>
 
                     {!selectedAgency.debitNotes || selectedAgency.debitNotes.length === 0 ? (

@@ -26,6 +26,7 @@ import {
   type ZatcaInvoiceInput,
   type ZatcaLine,
 } from '@/lib/einvoice/zatca/ubl'
+import { isServiceOnForSale, isServiceOnForShop } from '@/lib/services/service-access'
 
 export type EInvoiceStatus =
   | 'NOT_REQUIRED'
@@ -412,6 +413,8 @@ export async function submitEInvoice(docId: string): Promise<EInvoiceDocument> {
     ? await prisma.eInvoiceConfig.findUnique({ where: { legalEntityId: doc.legalEntityId } })
     : null
   if (!config) return doc
+  // Off for this branch: the document stays queued and goes out when the service is on again
+  if (!(await isServiceOnForSale(doc.saleId, 'einvoice'))) return doc
 
   try {
     if (doc.provider === 'ZATCA') {
@@ -500,8 +503,21 @@ export async function queueSaleEInvoice(saleId: string): Promise<void> {
 
 /** Retries queued/failed documents (cron: POST /api/cron/einvoice). */
 export async function processPendingEInvoices(limit = 50): Promise<{ processed: number; ok: number }> {
+  const queued = {
+    status: { in: ['PENDING', 'FAILED'] },
+    attempts: { lt: MAX_ATTEMPTS },
+    provider: { in: ['ZATCA', 'IRP'] },
+  } satisfies Prisma.EInvoiceDocumentWhereInput
+  // Shops with the service off are left out, or their old documents would fill every batch
+  const shops = await prisma.eInvoiceDocument.findMany({
+    where: queued,
+    distinct: ['organizationId'],
+    select: { organizationId: true },
+  })
+  const on: string[] = []
+  for (const s of shops) if (await isServiceOnForShop(s.organizationId, 'einvoice')) on.push(s.organizationId)
   const docs = await prisma.eInvoiceDocument.findMany({
-    where: { status: { in: ['PENDING', 'FAILED'] }, attempts: { lt: MAX_ATTEMPTS }, provider: { in: ['ZATCA', 'IRP'] } },
+    where: { ...queued, organizationId: { in: on } },
     orderBy: { createdAt: 'asc' },
     take: limit,
     select: { id: true },

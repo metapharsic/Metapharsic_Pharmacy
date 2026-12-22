@@ -6,6 +6,7 @@ import { PERMISSIONS } from '@/lib/constants/permissions'
 import { resolveBranchScope } from '@/lib/inventory/branch-access'
 import { parseDateRange, parseReportPagination } from '@/lib/reports/report-params'
 import { ReportService } from '@/lib/reports/report-service'
+import { withService } from '@/lib/services/with-service'
 
 function errStatus(msg: string) {
   if (msg === 'Unauthorized') return 401
@@ -15,7 +16,7 @@ function errStatus(msg: string) {
   return 500
 }
 
-export async function GET(req: NextRequest) {
+async function handleGet(req: NextRequest) {
   try {
     const user = await requirePermission(PERMISSIONS.REPORTS_PURCHASES)
     const { searchParams } = new URL(req.url)
@@ -51,3 +52,5 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ success: false, error: { code, message } }, { status })
   }
 }
+
+export const GET = withService('supplier_reports', handleGet)

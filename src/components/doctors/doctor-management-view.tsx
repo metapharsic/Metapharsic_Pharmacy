@@ -15,6 +15,7 @@ import {
   UserCheck,
 } from 'lucide-react'
 
+import { ServiceGate, useServices } from '@/components/services/services-provider'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -66,7 +67,8 @@ export function DoctorManagementView() {
   const [clinicName, setClinicName] = useState('')
   const [phone, setPhone] = useState('')
   const [email, setEmail] = useState('')
-  const [commissionPercent, setCommissionPercent] = useState<number>(5)
+  const newDoctorCommission = useServices()('doctor_commissions') ? 5 : 0
+  const [commissionPercent, setCommissionPercent] = useState<number>(newDoctorCommission)
   const [notes, setNotes] = useState('')
   const [saving, setSaving] = useState(false)
 
@@ -98,7 +100,7 @@ export function DoctorManagementView() {
     setClinicName('')
     setPhone('')
     setEmail('')
-    setCommissionPercent(5)
+    setCommissionPercent(newDoctorCommission)
     setNotes('')
   }
 
@@ -217,24 +219,26 @@ export function DoctorManagementView() {
           </CardContent>
         </Card>
 
-        <Card className="shadow-xs">
-          <CardHeader className="flex flex-row items-center justify-between pb-2">
-            <CardTitle className="text-sm font-medium">Commission Structure</CardTitle>
-            <Percent className="h-4 w-4 text-blue-600" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">
-              {doctors.length > 0
-                ? (
-                    doctors.reduce((sum, d) => sum + Number(d.commissionPercent), 0) /
-                    doctors.length
-                  ).toFixed(1)
-                : 0}
-              %
-            </div>
-            <p className="text-xs text-muted-foreground mt-1">Average referral commission rate</p>
-          </CardContent>
-        </Card>
+        <ServiceGate service="doctor_commissions">
+          <Card className="shadow-xs">
+            <CardHeader className="flex flex-row items-center justify-between pb-2">
+              <CardTitle className="text-sm font-medium">Commission Structure</CardTitle>
+              <Percent className="h-4 w-4 text-blue-600" />
+            </CardHeader>
+            <CardContent>
+              <div className="text-2xl font-bold">
+                {doctors.length > 0
+                  ? (
+                      doctors.reduce((sum, d) => sum + Number(d.commissionPercent), 0) /
+                      doctors.length
+                    ).toFixed(1)
+                  : 0}
+                %
+              </div>
+              <p className="text-xs text-muted-foreground mt-1">Average referral commission rate</p>
+            </CardContent>
+          </Card>
+        </ServiceGate>
       </div>
 
       {/* Search & Actions Bar */}
@@ -285,9 +289,11 @@ export function DoctorManagementView() {
                       )}
                     </div>
                   </div>
-                  <Badge variant="outline" className="bg-primary/5 text-primary font-bold">
-                    {doc.commissionPercent}% Comm.
-                  </Badge>
+                  <ServiceGate service="doctor_commissions">
+                    <Badge variant="outline" className="bg-primary/5 text-primary font-bold">
+                      {doc.commissionPercent}% Comm.
+                    </Badge>
+                  </ServiceGate>
                 </div>
               </CardHeader>
               <CardContent className="space-y-2 text-xs">
@@ -414,21 +420,23 @@ export function DoctorManagementView() {
                     className="h-9 text-xs"
                   />
                 </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="doc-commission" className="text-xs">
-                    Commission Rate (%)
-                  </Label>
-                  <Input
-                    id="doc-commission"
-                    type="number"
-                    min={0}
-                    max={100}
-                    step="0.5"
-                    value={commissionPercent}
-                    onChange={(e) => setCommissionPercent(Number(e.target.value))}
-                    className="h-9 text-xs"
-                  />
-                </div>
+                <ServiceGate service="doctor_commissions">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="doc-commission" className="text-xs">
+                      Commission Rate (%)
+                    </Label>
+                    <Input
+                      id="doc-commission"
+                      type="number"
+                      min={0}
+                      max={100}
+                      step="0.5"
+                      value={commissionPercent}
+                      onChange={(e) => setCommissionPercent(Number(e.target.value))}
+                      className="h-9 text-xs"
+                    />
+                  </div>
+                </ServiceGate>
               </div>
 
               <div className="grid grid-cols-2 gap-3">

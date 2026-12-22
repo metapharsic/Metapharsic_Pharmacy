@@ -32,6 +32,7 @@ import {
   type OnboardingStatus,
 } from '@/lib/onboarding/workflow'
 import { onboardChemistShop } from '@/lib/organization/org-service'
+import { applyServiceChoices, parseServiceChoices, ServiceAdminError } from '@/lib/services/service-admin'
 
 export class OnboardingError extends Error {
   constructor(
@@ -70,10 +71,21 @@ export type CaseInput = Partial<Record<CaseFieldKey, string | null>> & {
   planCode?: string
   isPilot?: boolean
   details?: Record<string, unknown> | null
+  /** Services picked for this shop; the ones left out follow the country default. */
+  services?: unknown
 }
 
 const PLAN_CODES = ['BASIC', 'PRO', 'ENTERPRISE']
 const ORG_TYPES = ['SINGLE_STORE', 'CHAIN', 'HOSPITAL_PHARMACY']
+
+function serviceChoices(input: unknown, countryCode: string): Prisma.InputJsonObject {
+  try {
+    return parseServiceChoices(input, countryCode)
+  } catch (err) {
+    if (err instanceof ServiceAdminError) throw new OnboardingError(err.message, 'VALIDATION')
+    throw err
+  }
+}
 
 /** Trim, normalise case of identifiers, drop blanks to null. */
 function normaliseFields(input: CaseInput): Partial<Record<CaseFieldKey, string | null>> {
@@ -256,6 +268,8 @@ export async function createCase(input: CaseInput, actorId: string | null) {
   const orgType = (input.orgType || 'SINGLE_STORE').toUpperCase()
   if (!ORG_TYPES.includes(orgType)) throw new OnboardingError(`Unknown organisation type ${orgType}`, 'VALIDATION')
 
+  const services = input.services ? serviceChoices(input.services, countryCode) : undefined
+
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const created = await prisma.onboardingCase.create({
@@ -265,6 +279,7 @@ export async function createCase(input: CaseInput, actorId: string | null) {
           orgType,
           planCode,
           isPilot: Boolean(input.isPilot),
+          services,
           details: (input.details ?? undefined) as Prisma.InputJsonValue | undefined,
           createdById: actorId,
           shopName: f.shopName!,
@@ -328,6 +343,7 @@ export async function updateCase(id: string, patch: CaseInput, actorId: string |
     data.orgType = t
   }
   if (patch.isPilot !== undefined) data.isPilot = Boolean(patch.isPilot)
+  if (patch.services) data.services = serviceChoices(patch.services, c.countryCode)
   if (patch.details !== undefined) data.details = (patch.details ?? undefined) as Prisma.InputJsonValue | undefined
   const updated = await prisma.onboardingCase.update({ where: { id }, data })
   await logEvent(id, 'UPDATE', actorId, { note: Object.keys(data).join(', ') })
@@ -563,6 +579,13 @@ export async function performAction(
           loginUrl: '/login',
         }
         warnings = result.saas.warnings
+        try {
+          await applyServiceChoices(result.organization.id, c.services, actorId)
+        } catch (err) {
+          // The shop exists now; undoing the case would leave it without one
+          console.error('[onboarding] could not save services', err)
+          warnings = [...(warnings ?? []), 'Services were not saved. Set them in the Services tab.']
+        }
       } catch (err) {
         await prisma.onboardingCase.updateMany({ where: { id, status: 'PROVISIONING' }, data: { status: 'APPROVED' } })
         await logEvent(id, 'PROVISION_FAILED', actorId, { from: 'APPROVED', to: 'APPROVED', note: (err as Error).message })

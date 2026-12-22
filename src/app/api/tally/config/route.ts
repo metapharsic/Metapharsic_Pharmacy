@@ -2,10 +2,11 @@ import type { NextRequest } from 'next/server'
 import { NextResponse } from 'next/server'
 
 import { getSession } from '@/lib/auth/auth-helpers'
+import { withService } from '@/lib/services/with-service'
 import { getTallyConfig, saveTallyConfig } from '@/lib/tally/tally-service'
 import type { TallyConfig } from '@/lib/tally/tally-types'
 
-export async function GET() {
+async function handleGet() {
   try {
     const session = await getSession()
     if (!session?.user) {
@@ -20,7 +21,7 @@ export async function GET() {
   }
 }
 
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   try {
     const session = await getSession()
     if (!session?.user) {
@@ -36,3 +37,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: false, error: message }, { status: 500 })
   }
 }
+
+export const GET = withService('tally', handleGet)
+export const POST = withService('tally', handlePost)

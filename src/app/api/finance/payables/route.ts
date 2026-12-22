@@ -5,9 +5,10 @@ import { ZodError } from 'zod'
 import { requirePermission } from '@/lib/auth/auth-helpers'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { listPayables } from '@/lib/finance/finance-service'
+import { withService } from '@/lib/services/with-service'
 import { partyLedgerQuerySchema } from '@/lib/validations/finance'
 
-export async function GET(req: NextRequest) {
+async function handleGet(req: NextRequest) {
   try {
     const user = await requirePermission(PERMISSIONS.FINANCE_READ)
     const query = partyLedgerQuerySchema.parse(Object.fromEntries(req.nextUrl.searchParams))
@@ -32,3 +33,5 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ success: false, error: { code: 'ERROR', message } }, { status })
   }
 }
+
+export const GET = withService('accounts', handleGet)

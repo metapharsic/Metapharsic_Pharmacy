@@ -7,6 +7,8 @@ import { PERMISSIONS } from '@/lib/constants/permissions'
 import { assertPeriodOpen } from '@/lib/finance/period-lock-service'
 import { resolveBranchScope } from '@/lib/inventory/branch-access'
 import { executeAutoBillFromPattern } from '@/lib/sales/sales-pattern-service'
+import { isServiceOnForBranch } from '@/lib/services/service-access'
+import { withService } from '@/lib/services/with-service'
 import { syncSaleToTally } from '@/lib/tally/tally-sync-service'
 
 export const dynamic = 'force-dynamic'
@@ -32,7 +34,7 @@ const autoBillSchema = z.object({
 })
 
 // POST /api/sales/patterns/auto-bill
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   try {
     const user = await requirePermission(PERMISSIONS.SALES_CREATE)
     const userRoles = (user as { roles?: string[] }).roles ?? []
@@ -70,10 +72,14 @@ export async function POST(req: NextRequest) {
     // Background accounting ledger sync
     let tallySyncResult: { status: string; message?: string } = { status: 'OFFLINE', message: 'Queued / Offline' }
     try {
-      const syncRes = await syncSaleToTally(result.sale.id)
-      tallySyncResult = {
-        status: syncRes.status === 'SYNCED' ? 'SYNCED' : 'OFFLINE',
-        message: syncRes.status === 'SYNCED' ? 'Synced to accounts' : 'Queued / Port 9000 offline',
+      if (await isServiceOnForBranch(branchId, 'tally')) {
+        const syncRes = await syncSaleToTally(result.sale.id)
+        tallySyncResult = {
+          status: syncRes.status === 'SYNCED' ? 'SYNCED' : 'OFFLINE',
+          message: syncRes.status === 'SYNCED' ? 'Synced to accounts' : 'Queued / Port 9000 offline',
+        }
+      } else {
+        tallySyncResult = { status: 'OFF', message: 'Accounts sync is turned off for this shop' }
       }
     } catch {
       tallySyncResult = { status: 'OFFLINE', message: 'Queued / Port 9000 offline' }
@@ -125,3 +131,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: false, error: { message } }, { status })
   }
 }
+
+export const POST = withService('sales_patterns', handlePost)

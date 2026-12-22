@@ -7,6 +7,7 @@ import {
   isCameraDrawerEnabled,
   recordCashDrawerOpen,
 } from '@/lib/camera/camera-drawer-service'
+import { withService } from '@/lib/services/with-service'
 
 function checkAdminRole(user: { roles?: string[]; isSuperAdmin?: boolean }) {
   if (user.isSuperAdmin) return true
@@ -24,7 +25,7 @@ const recordEventSchema = z.object({
 })
 
 // GET /api/camera/drawer-events — Store Admin Analytics & 48-Hour Audit Log
-export async function GET() {
+async function handleGet() {
   try {
     const user = await requireAuth()
 
@@ -62,7 +63,7 @@ export async function GET() {
 }
 
 // POST /api/camera/drawer-events — Record cash drawer opening with camera snapshot
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   try {
     const user = await requireAuth()
     const orgId = user.organizationId
@@ -143,3 +144,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: false, error: { message: msg } }, { status: 500 })
   }
 }
+
+export const GET = withService('camera_drawer', handleGet)
+export const POST = withService('camera_drawer', handlePost)

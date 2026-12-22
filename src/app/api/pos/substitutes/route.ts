@@ -5,6 +5,7 @@ import { requireAuth } from '@/lib/auth/auth-helpers'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { prisma } from '@/lib/db/prisma'
 import { resolveBranchScope } from '@/lib/inventory/branch-access'
+import { withService } from '@/lib/services/with-service'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
@@ -28,7 +29,7 @@ export interface PosSubstituteItem {
   } | null
 }
 
-export async function GET(req: NextRequest) {
+async function handleGet(req: NextRequest) {
   try {
     const user = await requireAuth()
     const canAccess =
@@ -182,3 +183,5 @@ export async function GET(req: NextRequest) {
     )
   }
 }
+
+export const GET = withService('substitutes', handleGet)

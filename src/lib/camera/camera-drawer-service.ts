@@ -1,9 +1,11 @@
 import { Decimal } from '@prisma/client/runtime/library'
 import prisma from '@/lib/db/prisma'
+import { runWithTenant } from '@/lib/db/tenant-scope'
+import { isServiceOnForShop } from '@/lib/services/service-access'
+import { setService } from '@/lib/services/service-admin'
 
 export const CAMERA_RETENTION_HOURS = 48
 export const CAMERA_RETENTION_MS = CAMERA_RETENTION_HOURS * 60 * 60 * 1000
-export const FEATURE_SETTING_KEY = 'FEATURE_CAMERA_DRAWER_INTELLIGENCE'
 
 export interface CameraDrawerSummary {
   enabled: boolean
@@ -31,15 +33,7 @@ export interface CameraDrawerSummary {
  * Smart Camera & Cash Drawer Vision Intelligence privilege.
  */
 export async function isCameraDrawerEnabled(organizationId: string): Promise<boolean> {
-  const setting = await prisma.organizationSetting.findUnique({
-    where: {
-      organizationId_key: {
-        organizationId,
-        key: FEATURE_SETTING_KEY,
-      },
-    },
-  })
-  return setting?.value === 'true'
+  return isServiceOnForShop(organizationId, 'camera_drawer')
 }
 
 /**
@@ -47,22 +41,13 @@ export async function isCameraDrawerEnabled(organizationId: string): Promise<boo
  */
 export async function setCameraDrawerPrivilege(
   organizationId: string,
-  enabled: boolean
+  enabled: boolean,
+  actorId: string | null = null
 ): Promise<boolean> {
-  await prisma.organizationSetting.upsert({
-    where: {
-      organizationId_key: {
-        organizationId,
-        key: FEATURE_SETTING_KEY,
-      },
-    },
-    update: { value: enabled ? 'true' : 'false' },
-    create: {
-      organizationId,
-      key: FEATURE_SETTING_KEY,
-      value: enabled ? 'true' : 'false',
-    },
-  })
+  // The SuperAdmin may be in support mode, where the tenant lock lets nobody write settings
+  await runWithTenant(null, () =>
+    setService({ level: 'SHOP', targetId: organizationId, serviceKey: 'camera_drawer', enabled }, actorId)
+  )
   return enabled
 }
 

@@ -6,6 +6,7 @@ import { PERMISSIONS } from '@/lib/constants/permissions'
 import { runDeterministicOcr } from '@/lib/scanner/deterministic-ocr-client'
 import { reconstructInvoiceFromBoxes } from '@/lib/scanner/spatial-table-reconstructor'
 import { parsePurchaseBill } from '@/lib/scanner/purchase-bill-parser'
+import { withService } from '@/lib/services/with-service'
 
 export const dynamic = 'force-dynamic'
 
@@ -13,7 +14,7 @@ export const dynamic = 'force-dynamic'
  * POST /api/purchases/scan-deterministic
  * Zero-LLM spatial table extraction for wholesale purchase bills.
  */
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   try {
     await requirePermission(PERMISSIONS.PURCHASES_CREATE)
 
@@ -111,3 +112,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: false, error: { code: 'SERVER_ERROR', message } }, { status })
   }
 }
+
+export const POST = withService('purchase_scan', handlePost)

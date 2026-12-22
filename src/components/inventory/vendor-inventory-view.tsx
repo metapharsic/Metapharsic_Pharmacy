@@ -1,5 +1,6 @@
 'use client'
 
+import { ServiceGate } from '@/components/services/services-provider'
 import { formatRack } from '@/lib/utils/rack'
 
 import {
@@ -328,15 +329,17 @@ export function VendorInventoryView({ branchId, onOpenAutoPo }: VendorInventoryV
                           <span className="hidden sm:inline">Statement</span>
                         </Button>
 
-                        <Button
-                          size="sm"
-                          onClick={() => router.push('/purchases/returns/new')}
-                          className="h-7 text-xs gap-1 bg-amber-600 hover:bg-amber-700 text-white font-medium shadow-xs"
-                          title="Initiate supplier return"
-                        >
-                          <Undo2 className="h-3 w-3" />
-                          <span className="hidden sm:inline">Return</span>
-                        </Button>
+                        <ServiceGate service="purchase_returns">
+                          <Button
+                            size="sm"
+                            onClick={() => router.push('/purchases/returns/new')}
+                            className="h-7 text-xs gap-1 bg-amber-600 hover:bg-amber-700 text-white font-medium shadow-xs"
+                            title="Initiate supplier return"
+                          >
+                            <Undo2 className="h-3 w-3" />
+                            <span className="hidden sm:inline">Return</span>
+                          </Button>
+                        </ServiceGate>
                       </div>
                     </div>
                   </div>

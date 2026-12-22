@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import { Building2, FileText, Bell, Save, ShieldCheck, Lock, Loader2, KeyRound, QrCode, Copy, CheckCircle2, Sparkles, Zap, Activity, Check, MapPin, FileCheck2, AppWindow } from 'lucide-react'
+import { ServiceGate } from '@/components/services/services-provider'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -267,14 +268,18 @@ export function SettingsClient() {
             <span className="text-sm">⚡</span>
             Automated Refills &amp; Retention
           </TabsTrigger>
-          <TabsTrigger value="territories" className="gap-1.5 text-xs">
-            <MapPin className="h-3.5 w-3.5 text-sky-600" />
-            Territories &amp; Zones
-          </TabsTrigger>
-          <TabsTrigger value="einvoice" className="gap-1.5 text-xs">
-            <FileCheck2 className="h-3.5 w-3.5 text-emerald-600" />
-            E-invoicing
-          </TabsTrigger>
+          <ServiceGate service="territories">
+            <TabsTrigger value="territories" className="gap-1.5 text-xs">
+              <MapPin className="h-3.5 w-3.5 text-sky-600" />
+              Territories &amp; Zones
+            </TabsTrigger>
+          </ServiceGate>
+          <ServiceGate service="einvoice">
+            <TabsTrigger value="einvoice" className="gap-1.5 text-xs">
+              <FileCheck2 className="h-3.5 w-3.5 text-emerald-600" />
+              E-invoicing
+            </TabsTrigger>
+          </ServiceGate>
           <TabsTrigger value="apps-sso" className="gap-1.5 text-xs">
             <AppWindow className="h-3.5 w-3.5 text-violet-600" />
             Apps &amp; SSO
@@ -288,12 +293,16 @@ export function SettingsClient() {
 
         {/* E-invoicing: ZATCA Phase 2 (SA) and IRP (IN) per legal entity (Phase 4) */}
         <TabsContent value="einvoice" className="space-y-4">
-          <EInvoiceSettingsCard />
+          <ServiceGate service="einvoice">
+            <EInvoiceSettingsCard />
+          </ServiceGate>
         </TabsContent>
 
         {/* Territories, zones and branch grouping (Phase 1) */}
         <TabsContent value="territories" className="space-y-4">
-          <TerritoryStructureCard />
+          <ServiceGate service="territories">
+            <TerritoryStructureCard />
+          </ServiceGate>
         </TabsContent>
 
         {/* Tab 1: Profile & Regulatory */}

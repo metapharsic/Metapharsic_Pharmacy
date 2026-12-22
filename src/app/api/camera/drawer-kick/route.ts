@@ -6,6 +6,7 @@ import {
   isCameraDrawerEnabled,
   recordCashDrawerOpen,
 } from '@/lib/camera/camera-drawer-service'
+import { withService } from '@/lib/services/with-service'
 
 function checkAdminRole(user: { roles?: string[]; isSuperAdmin?: boolean }) {
   if (user.isSuperAdmin) return true
@@ -20,7 +21,7 @@ const kickSchema = z.object({
 })
 
 // POST /api/camera/drawer-kick — Trigger Cash Drawer Hardware Pulse (ESC/POS: \x1b\x70\x00\x19\xfa)
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   try {
     const user = await requireAuth()
 
@@ -103,3 +104,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: false, error: { message: msg } }, { status: 500 })
   }
 }
+
+export const POST = withService('camera_drawer', handlePost)

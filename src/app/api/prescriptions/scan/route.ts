@@ -5,6 +5,7 @@ import { requirePermission } from '@/lib/auth/auth-helpers'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { runDeterministicOcr } from '@/lib/scanner/deterministic-ocr-client'
 import { parsePrescriptionDocument } from '@/lib/scanner/prescription-parser'
+import { withService } from '@/lib/services/with-service'
 
 export const dynamic = 'force-dynamic'
 
@@ -12,7 +13,7 @@ export const dynamic = 'force-dynamic'
  * POST /api/prescriptions/scan
  * Zero-LLM Prescription (Rx) OCR with Dosage Pattern Extraction and PostgreSQL Fuzzy Catalog Matching.
  */
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   try {
     await requirePermission(PERMISSIONS.PRESCRIPTIONS_CREATE)
 
@@ -78,3 +79,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: false, error: { code: 'SERVER_ERROR', message } }, { status })
   }
 }
+
+export const POST = withService('prescription_scan', handlePost)

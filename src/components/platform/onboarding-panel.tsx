@@ -4,13 +4,17 @@ import { CheckCircle2, ClipboardList, FileUp, Loader2, Plus, RefreshCw, XCircle 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { MfaQrSetupCard } from '@/components/auth/mfa-qr-setup-card'
+import { ServiceSwitchList } from '@/components/platform/service-switch-list'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { useToast } from '@/lib/hooks/use-toast'
 import type { CountryRequirements, FieldRequirement } from '@/lib/onboarding/country-requirements'
+import type { ServiceChoices } from '@/lib/services/service-admin'
+import type { ServiceKey } from '@/lib/services/service-catalog'
 import { ACTION_LABELS, ONBOARDING_STATUSES, type OnboardingAction } from '@/lib/onboarding/workflow'
+import type { ServiceRow } from '@/lib/services/service-rules'
 
 type Json = { success?: boolean; data?: unknown; error?: { message?: string; details?: string[] } }
 
@@ -66,6 +70,7 @@ interface CaseDetail {
     isPilot: boolean
     planCode: string
     orgType: string
+    services: ServiceChoices | null
     reviewerNote: string | null
     ownerAcceptedBy: string | null
     documents: DocRow[]
@@ -146,6 +151,9 @@ export function OnboardingPanel() {
   const [newCase, setNewCase] = useState<Record<string, string | boolean>>({ countryCode: 'IN', planCode: 'BASIC', orgType: 'SINGLE_STORE' })
   const [reqs, setReqs] = useState<CountryRequirements | null>(null)
   const [edit, setEdit] = useState<Record<string, string>>({})
+  const [newServices, setNewServices] = useState<ServiceChoices>({})
+  const [editServices, setEditServices] = useState<ServiceChoices>({})
+  const [countryRows, setCountryRows] = useState<ServiceRow[]>([])
   const [busy, setBusy] = useState(false)
   const [note, setNote] = useState('')
   const [acceptedBy, setAcceptedBy] = useState('')
@@ -196,6 +204,7 @@ export function OnboardingPanel() {
         e.planCode = data.case.planCode
         e.orgType = data.case.orgType
         setEdit(e)
+        setEditServices(data.case.services ?? {})
       } catch (err) {
         fail(err)
       }
@@ -206,6 +215,12 @@ export function OnboardingPanel() {
   useEffect(() => {
     void loadList()
   }, [loadList])
+
+  useEffect(() => {
+    call('/api/platform/services')
+      .then((d) => setCountryRows((d as { rows: ServiceRow[] }).rows))
+      .catch(fail)
+  }, [call, fail])
 
   useEffect(() => {
     setErrors([])
@@ -235,11 +250,12 @@ export function OnboardingPanel() {
       const created = (await call('/api/platform/onboarding', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newCase),
+        body: JSON.stringify({ ...newCase, services: newServices }),
       })) as { id: string; caseNo: string }
       toast.success(`Case ${created.caseNo} created`)
       setCreating(false)
       setNewCase({ countryCode: 'IN', planCode: 'BASIC', orgType: 'SINGLE_STORE' })
+      setNewServices({})
       await loadList()
       setSelected(created.id)
     } catch (err) {
@@ -257,7 +273,7 @@ export function OnboardingPanel() {
       await call(`/api/platform/onboarding/${detail.case.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(edit),
+        body: JSON.stringify({ ...edit, services: editServices }),
       })
       toast.success('Saved')
       await Promise.all([loadDetail(detail.case.id), loadList()])
@@ -366,6 +382,40 @@ export function OnboardingPanel() {
     </label>
   )
 
+  /** Services for a shop that does not exist yet: the choices act as its shop settings. */
+  const servicePicker = (
+    countryCode: string,
+    choices: ServiceChoices,
+    onChange: (next: ServiceChoices) => void,
+    disabled = false
+  ) => {
+    const picked = Object.entries(choices) as [ServiceKey, boolean][]
+    const drop = (key: ServiceKey) => onChange(Object.fromEntries(picked.filter(([k]) => k !== key)))
+    return (
+      <details className="rounded-md border p-2">
+        <summary className="cursor-pointer text-sm font-semibold">
+          Services ({picked.length ? `${picked.length} changed from the country default` : 'country default'})
+        </summary>
+        <p className="py-2 text-xs text-muted-foreground">
+          {disabled
+            ? 'Used when the tenant was created. Change a live shop in the Services tab.'
+            : 'The shop gets these when the tenant is created. Change them any time later in the Services tab.'}
+        </p>
+        <ServiceSwitchList
+          places={[{ organizationId: 'new', countryCode }]}
+          rows={[
+            ...countryRows,
+            ...picked.map(([serviceKey, enabled]) => ({ level: 'SHOP', targetId: 'new', serviceKey, enabled })),
+          ]}
+          disabled={disabled}
+          own={new Set(picked.map(([k]) => k))}
+          onChange={(key, enabled) => onChange({ ...choices, [key]: enabled })}
+          onReset={drop}
+        />
+      </details>
+    )
+  }
+
   const c = detail?.case
   const editable = c ? EDITABLE.includes(c.status) : false
   const canUpload = c ? UPLOADABLE.includes(c.status) : false
@@ -423,7 +473,10 @@ export function OnboardingPanel() {
                 <select
                   className={selectCls}
                   value={String(newCase.countryCode)}
-                  onChange={(e) => setNewCase({ ...newCase, countryCode: e.target.value })}
+                  onChange={(e) => {
+                    setNewCase({ ...newCase, countryCode: e.target.value })
+                    setNewServices({}) // another country, another law
+                  }}
                 >
                   {COUNTRIES.map((x) => (
                     <option key={x.code} value={x.code}>
@@ -461,6 +514,7 @@ export function OnboardingPanel() {
                   )}
                 </div>
               )}
+              {servicePicker(String(newCase.countryCode), newServices, setNewServices)}
               <p className="text-xs text-muted-foreground">
                 Only the basics are needed to save a draft. All starred fields and documents are checked on submit.
               </p>
@@ -730,6 +784,7 @@ export function OnboardingPanel() {
                   fieldInput(f, edit[f.key] ?? '', (v) => setEdit((prev) => ({ ...prev, [f.key]: v })), !editable)
                 )}
               </div>
+              {servicePicker(c.countryCode, editServices, setEditServices, !editable)}
               {editable && (
                 <Button size="sm" variant="outline" disabled={busy} onClick={() => void saveEdits()}>
                   Save details

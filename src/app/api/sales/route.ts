@@ -7,6 +7,7 @@ import { PERMISSIONS } from '@/lib/constants/permissions'
 import { assertPeriodOpen } from '@/lib/finance/period-lock-service'
 import { resolveBranchScope } from '@/lib/inventory/branch-access'
 import { createSale, listSales } from '@/lib/sales/sales-service'
+import { isServiceOnForBranch } from '@/lib/services/service-access'
 import { syncSaleToTally } from '@/lib/tally/tally-sync-service'
 import { createSaleSchema, saleListQuerySchema } from '@/lib/validations/sale'
 
@@ -115,18 +116,27 @@ export async function POST(req: NextRequest) {
     // Enforce Tally/Marg period locking
     await assertPeriodOpen(new Date(), user.roles || [])
 
+    // The doctor stays on the bill (registers need the name); only the money part stops
+    if (data.doctorCommissionPercent && !(await isServiceOnForBranch(data.branchId, 'doctor_commissions'))) {
+      data.doctorCommissionPercent = 0
+    }
+
     const sale = await createSale(data, user)
 
     // Non-blocking real-time auto-sync to accounting ledger (Tally ERP / Sovereign Accounts)
     let tallySync: { status: string; message?: string } = { status: 'OFFLINE', message: 'Queued / Offline' }
     try {
-      const syncResult = await syncSaleToTally(sale.id)
-      tallySync = {
-        status: syncResult.status === 'SYNCED' ? 'SYNCED' : 'OFFLINE',
-        message:
-          syncResult.status === 'SYNCED'
-            ? `Synced to accounts (${syncResult.createdCount} voucher)`
-            : 'Queued / Port 9000 offline',
+      if (await isServiceOnForBranch(sale.branchId, 'tally')) {
+        const syncResult = await syncSaleToTally(sale.id)
+        tallySync = {
+          status: syncResult.status === 'SYNCED' ? 'SYNCED' : 'OFFLINE',
+          message:
+            syncResult.status === 'SYNCED'
+              ? `Synced to accounts (${syncResult.createdCount} voucher)`
+              : 'Queued / Port 9000 offline',
+        }
+      } else {
+        tallySync = { status: 'OFF', message: 'Accounts sync is turned off for this shop' }
       }
     } catch (tallyErr) {
       console.warn('Accounts auto-sync quiet notice:', tallyErr)

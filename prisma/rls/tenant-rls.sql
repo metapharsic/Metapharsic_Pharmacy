@@ -114,3 +114,25 @@ BEGIN
       t, c);
   END LOOP;
 END $$;
+
+-- ---------------------------------------------------------------------------
+-- STEP D: service switches. A shop reads its own rows and the country defaults
+-- (no organization), and can never write: only SuperAdmin turns services on or off.
+-- ---------------------------------------------------------------------------
+DO $$
+BEGIN
+  IF to_regclass('service_settings') IS NULL THEN
+    RAISE NOTICE 'Skipping service_settings, table not found (run prisma db push first)';
+    RETURN;
+  END IF;
+  ALTER TABLE service_settings ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE service_settings FORCE ROW LEVEL SECURITY;
+  DROP POLICY IF EXISTS tenant_isolation ON service_settings;
+  DROP POLICY IF EXISTS tenant_read ON service_settings;
+  DROP POLICY IF EXISTS platform_write ON service_settings;
+  CREATE POLICY tenant_read ON service_settings FOR SELECT
+    USING (app_current_org() IS NULL OR "organizationId" IS NULL OR "organizationId" = app_current_org());
+  CREATE POLICY platform_write ON service_settings FOR ALL
+    USING (app_current_org() IS NULL)
+    WITH CHECK (app_current_org() IS NULL);
+END $$;

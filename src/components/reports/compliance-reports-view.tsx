@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import React, { useEffect, useState } from 'react'
 
+import { ServiceGate, useServices } from '@/components/services/services-provider'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -75,7 +76,12 @@ interface ComplianceReportsViewProps {
 
 export function ComplianceReportsView({ branchId = '', branchName: _branchName }: ComplianceReportsViewProps) {
   const toast = useToast()
-  const [activeTab, setActiveTab] = useState('schedule-h')
+  const isOn = useServices()
+  const [chosenTab, setActiveTab] = useState('schedule-h')
+  const tabOff =
+    (chosenTab === 'gross-profit' && !isOn('profit_reports')) ||
+    (chosenTab === 'commissions' && !isOn('doctor_commissions'))
+  const activeTab = tabOff ? 'schedule-h' : chosenTab
   const [period, setPeriod] = useState<'daily' | 'weekly' | 'monthly' | 'custom'>('monthly')
 
   // Schedule H/H1 states
@@ -431,14 +437,18 @@ export function ComplianceReportsView({ branchId = '', branchName: _branchName }
             <AlertTriangle className="h-3.5 w-3.5 text-amber-500" />
             Near-Expiry & Expired Stock
           </TabsTrigger>
-          <TabsTrigger value="gross-profit" className="text-xs gap-1.5 py-1.5">
-            <TrendingUp className="h-3.5 w-3.5 text-emerald-500" />
-            Gross Profit Analytics
-          </TabsTrigger>
-          <TabsTrigger value="commissions" className="text-xs gap-1.5 py-1.5">
-            <Stethoscope className="h-3.5 w-3.5 text-blue-500" />
-            Doctor Commissions
-          </TabsTrigger>
+          <ServiceGate service="profit_reports">
+            <TabsTrigger value="gross-profit" className="text-xs gap-1.5 py-1.5">
+              <TrendingUp className="h-3.5 w-3.5 text-emerald-500" />
+              Gross Profit Analytics
+            </TabsTrigger>
+          </ServiceGate>
+          <ServiceGate service="doctor_commissions">
+            <TabsTrigger value="commissions" className="text-xs gap-1.5 py-1.5">
+              <Stethoscope className="h-3.5 w-3.5 text-blue-500" />
+              Doctor Commissions
+            </TabsTrigger>
+          </ServiceGate>
         </TabsList>
 
         {/* Tab 1: Schedule H & H1 Register */}

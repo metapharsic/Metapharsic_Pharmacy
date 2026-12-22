@@ -8,6 +8,7 @@ import {
   WhatsAppInvoiceDialog,
   type WhatsAppInvoiceData,
 } from '@/components/sales/whatsapp-invoice-dialog'
+import { ServiceGate } from '@/components/services/services-provider'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -105,15 +106,17 @@ export function SaleActionButtons({
           <Download className="mr-2 h-4 w-4" />
           Download PDF
         </Button>
-        <Button
-          variant="outline"
-          onClick={handleOpenWhatsApp}
-          disabled={loadingSale}
-          className="print:hidden gap-1.5 text-emerald-600 border-emerald-500/30 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
-        >
-          <MessageSquare className="h-4 w-4" />
-          Share on WhatsApp
-        </Button>
+        <ServiceGate service="whatsapp">
+          <Button
+            variant="outline"
+            onClick={handleOpenWhatsApp}
+            disabled={loadingSale}
+            className="print:hidden gap-1.5 text-emerald-600 border-emerald-500/30 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
+          >
+            <MessageSquare className="h-4 w-4" />
+            Share on WhatsApp
+          </Button>
+        </ServiceGate>
         {canCancel && (
           <Button variant="destructive" onClick={() => setIsCancelOpen(true)} className="print:hidden">
             <XCircle className="mr-2 h-4 w-4" />

@@ -467,3 +467,17 @@ Owner decision 22 Dec 2026: each shop keeps 30 days on live. Older data goes to 
 - **Effect on reports:** sales, GST and return screens only see what is on live. File GST before the days leave, or restore first.
 - **Needs on live:** 7 new indexes (`prisma db push` as postgres), cron job, Windows scheduled task, `SHOP_DATA_DIR`.
 - **Test, 30,000 bills with 4 items:** file 17.6 MB, delete 20 s, restore 84 s, sales table identical after the round trip.
+
+### Services on / off per shop (Dec 22, 2026) — **CODE READY, NOT ON LIVE**
+
+SuperAdmin picks which services each chemist gets: `/platform` → **Services On / Off**, the **Services** button on a shop card, or the services step of an onboarding case (applied when the tenant is created).
+
+- **List:** 28 services in `src/lib/services/service-catalog.ts` (label, pages, APIs, country law, what it needs). Add a new service there and nowhere else.
+- **Levels:** country default, then shop. A shop setting beats the country. Region, territory, zone and branch can only turn a service **off** for their part. No row = standard (all on; cash drawer camera off), so old shops do not change.
+- **Law locks:** a service a country requires cannot be turned off there (Saudi: e-invoice, and sales returns with credit notes). A service not made for a country cannot be turned on there.
+- **Always on:** POS billing, sales, customers, products, stock, expiry, purchases, 3-way match (supplier dues are booked there), prescriptions, H1 / narcotics registers, tax, users, settings.
+- **Off means:** menu, page, buttons, shortcut keys and API are all closed (`403 SERVICE_OFF`), and background jobs skip the shop. **No data is deleted.** Turn on = everything is back.
+- **Wiring:** page `layout.tsx` uses `servicePage`, API routes use `withService`, screens use `useServices` / `ServiceGate`, jobs use `service-access.ts`. `service-wiring.test.ts` fails when a listed page or API has no check. Every change is in the audit log as `SERVICE_CHANGED`.
+- **Data:** new table `service_settings` (RLS: a shop can read, only the platform can write) and `OnboardingCase.services`.
+- **Deploy:** backup → `prisma db push` as postgres → grant the app user on `service_settings` → `prisma/rls/tenant-rls.sql` → `npm run db:sync-saas` → build → restart.
+- **Verified (Dec 22, 2026):** 9 tests on real PostgreSQL (zone / territory / region, country default, law locks, tenant lock, onboarding). Real browser: 40 pages with all on, all off, all on again; menu and pages the same as at the start. A bill made with everything off has the same total and tax.

@@ -1,5 +1,6 @@
 'use client'
 
+import { ServiceGate } from '@/components/services/services-provider'
 import { formatRack, formatShelf } from '@/lib/utils/rack'
 
 import {
@@ -475,16 +476,18 @@ export function DeadStockView({ branchId }: DeadStockViewProps) {
                         <span className="hidden sm:inline">Clearance</span>
                       </Button>
 
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => router.push('/purchases/returns/new')}
-                        className="h-7 gap-1 px-1.5 text-xs text-muted-foreground hover:text-foreground"
-                        title="Return to supplying vendor"
-                      >
-                        <Undo2 className="h-3 w-3" />
-                        <span className="hidden lg:inline">Return</span>
-                      </Button>
+                      <ServiceGate service="purchase_returns">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => router.push('/purchases/returns/new')}
+                          className="h-7 gap-1 px-1.5 text-xs text-muted-foreground hover:text-foreground"
+                          title="Return to supplying vendor"
+                        >
+                          <Undo2 className="h-3 w-3" />
+                          <span className="hidden lg:inline">Return</span>
+                        </Button>
+                      </ServiceGate>
                     </div>
                   </TableCell>
                 </TableRow>

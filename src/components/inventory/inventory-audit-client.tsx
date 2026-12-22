@@ -37,6 +37,7 @@ import {
   Sparkles,
   Zap,
 } from 'lucide-react'
+import { ServiceGate, useServices } from '@/components/services/services-provider'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -146,6 +147,7 @@ export type AuditProfile =
   | 'EXPIRY_CUTSTRIP'
 
 export function InventoryAuditClient() {
+  const cameraOn = useServices()('camera_billing')
   const [audit, setAudit] = useState<AuditSession | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -266,14 +268,14 @@ export function InventoryAuditClient() {
       if (e.key === 'F8') {
         e.preventDefault()
         setBarcodeScannerOpen((prev) => !prev)
-      } else if (e.key === 'F9') {
+      } else if (cameraOn && e.key === 'F9') {
         e.preventDefault()
         setStripScannerOpen((prev) => !prev)
       }
     }
     window.addEventListener('keydown', handleGlobalKeyDown)
     return () => window.removeEventListener('keydown', handleGlobalKeyDown)
-  }, [])
+  }, [cameraOn])
 
   // 4. Trigger multi-threaded audit execution (spawns 5 workers in parallel)
   const handleRunAudit = async (customProfile?: AuditProfile) => {
@@ -635,18 +637,20 @@ export function InventoryAuditClient() {
             </Badge>
           </Button>
 
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => setStripScannerOpen(true)}
-            className="h-7 text-xs font-bold gap-1.5 border-emerald-500/50 text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20"
-          >
-            <Camera className="h-3.5 w-3.5" />
-            AI Strip Counter
-            <Badge variant="outline" className="text-[10px] px-1 py-0 font-mono border-emerald-500/50">
-              F9
-            </Badge>
-          </Button>
+          <ServiceGate service="camera_billing">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setStripScannerOpen(true)}
+              className="h-7 text-xs font-bold gap-1.5 border-emerald-500/50 text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20"
+            >
+              <Camera className="h-3.5 w-3.5" />
+              AI Strip Counter
+              <Badge variant="outline" className="text-[10px] px-1 py-0 font-mono border-emerald-500/50">
+                F9
+              </Badge>
+            </Button>
+          </ServiceGate>
         </div>
       </div>
 

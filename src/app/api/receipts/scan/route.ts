@@ -5,6 +5,7 @@ import { requirePermission } from '@/lib/auth/auth-helpers'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { runDeterministicOcr } from '@/lib/scanner/deterministic-ocr-client'
 import { parseThermalReceipt } from '@/lib/scanner/receipt-parser'
+import { withService } from '@/lib/services/with-service'
 
 export const dynamic = 'force-dynamic'
 
@@ -12,7 +13,7 @@ export const dynamic = 'force-dynamic'
  * POST /api/receipts/scan
  * Zero-LLM thermal receipt extraction for expense and petty cash vouchers.
  */
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   try {
     await requirePermission(PERMISSIONS.FINANCE_MANAGE)
 
@@ -75,3 +76,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: false, error: { code: 'SERVER_ERROR', message } }, { status })
   }
 }
+
+export const POST = withService('purchase_scan', handlePost)

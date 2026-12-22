@@ -157,6 +157,7 @@ export const CONTROL_PLANE_MODELS = [
   'UserRole',
   'Organization',
   'OrganizationSetting',
+  'ServiceSetting',
   'Branch',
   'LegalEntity',
   'Region',

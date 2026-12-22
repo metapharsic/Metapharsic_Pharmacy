@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useSession } from 'next-auth/react'
 import { useEffect, useState } from 'react'
 
+import { ServiceGate } from '@/components/services/services-provider'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ROUTES } from '@/lib/constants/routes'
@@ -224,17 +225,19 @@ export function Header({ supportContext }: { supportContext?: SupportSessionCont
         </Button>
 
         {/* Database Excel Backup Button */}
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={openBackup}
-          className="gap-1.5 text-xs font-semibold h-8.5 rounded-lg border-border/70 hover:border-teal-500/50 hover:bg-teal-500/10 text-slate-700 dark:text-slate-300"
-          title={isAr ? 'تحميل نسخة احتياطية إكسل للمخزون والبيانات' : 'Download Multi-Thread Database Backup in Excel (.xlsx) or Send to Email'}
-        >
-          <Database className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
-          <span className="hidden sm:inline">{isAr ? 'نسخ احتياطي' : t('nav.backup', 'Backup')}</span>
-          <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-        </Button>
+        <ServiceGate service="excel_backup">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={openBackup}
+            className="gap-1.5 text-xs font-semibold h-8.5 rounded-lg border-border/70 hover:border-teal-500/50 hover:bg-teal-500/10 text-slate-700 dark:text-slate-300"
+            title={isAr ? 'تحميل نسخة احتياطية إكسل للمخزون والبيانات' : 'Download Multi-Thread Database Backup in Excel (.xlsx) or Send to Email'}
+          >
+            <Database className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+            <span className="hidden sm:inline">{isAr ? 'نسخ احتياطي' : t('nav.backup', 'Backup')}</span>
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+          </Button>
+        </ServiceGate>
 
         {/* Dual-Script Sovereign Territory & Language Selector */}
         <LanguageToggle />

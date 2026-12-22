@@ -1,5 +1,6 @@
 'use client'
 
+import { ServiceGate, useServices } from '@/components/services/services-provider'
 import { formatRack } from '@/lib/utils/rack'
 
 import { format, isValid, parseISO } from 'date-fns'
@@ -72,6 +73,7 @@ export function Format1InlineGrid({
   const [quantity, setQuantity] = useState<string>('1')
   const [discountPercent, setDiscountPercent] = useState<string>('0')
   const [selectedIndex, setSelectedIndex] = useState<number>(0)
+  const substitutesOn = useServices()('substitutes')
   const [substitutesOpen, setSubstitutesOpen] = useState<boolean>(false)
   const [substitutes, setSubstitutes] = useState<any[]>([])
   const [loadingSubstitutes, setLoadingSubstitutes] = useState<boolean>(false)
@@ -125,14 +127,15 @@ export function Format1InlineGrid({
 
   // Fetch substitutes whenever highlighted item is Out of Stock or F2 pressed
   const shouldShowSubstitutes = useMemo(() => {
+    if (!substitutesOn) return false
     if (substitutesOpen) return true
     if (!currentHighlightedProduct) return false
     return currentHighlightedProduct.availableQuantity <= 0
-  }, [substitutesOpen, currentHighlightedProduct])
+  }, [substitutesOn, substitutesOpen, currentHighlightedProduct])
 
   useEffect(() => {
     const target = currentHighlightedProduct || brandMatches[0]
-    if (!target) {
+    if (!target || !substitutesOn) {
       setSubstitutes([])
       return
     }
@@ -165,7 +168,7 @@ export function Format1InlineGrid({
     return () => {
       cancelled = true
     }
-  }, [currentHighlightedProduct, branchId])
+  }, [currentHighlightedProduct, branchId, substitutesOn])
 
   // Combined list for keyboard navigation: Brand matches + (if visible) Substitutes
   const combinedNavItems = useMemo(() => {
@@ -391,7 +394,9 @@ export function Format1InlineGrid({
         <div className="flex items-center gap-2 font-mono text-[11px] text-muted-foreground">
           <span className="rounded bg-muted px-1.5 py-0.5 border">↓ / ↑ Navigate</span>
           <span className="rounded bg-muted px-1.5 py-0.5 border">Enter: Next Cell</span>
-          <span className="rounded bg-muted px-1.5 py-0.5 border">F2: Substitutes</span>
+          <ServiceGate service="substitutes">
+            <span className="rounded bg-muted px-1.5 py-0.5 border">F2: Substitutes</span>
+          </ServiceGate>
           <button
             type="button"
             onClick={() => setBarcodeScannerOpen(true)}
@@ -399,13 +404,15 @@ export function Format1InlineGrid({
           >
             <Barcode className="h-3 w-3" /> F8: Barcode
           </button>
-          <button
-            type="button"
-            onClick={() => setStripScannerOpen(true)}
-            className="rounded bg-teal-500/10 text-teal-700 dark:text-teal-300 font-bold px-1.5 py-0.5 border border-teal-500/30 hover:bg-teal-500/20 flex items-center gap-1"
-          >
-            <Scissors className="h-3 w-3" /> {isAr ? 'F9: قارئ الأشرطة' : 'F9: Strip Counter'}
-          </button>
+          <ServiceGate service="camera_billing">
+            <button
+              type="button"
+              onClick={() => setStripScannerOpen(true)}
+              className="rounded bg-teal-500/10 text-teal-700 dark:text-teal-300 font-bold px-1.5 py-0.5 border border-teal-500/30 hover:bg-teal-500/20 flex items-center gap-1"
+            >
+              <Scissors className="h-3 w-3" /> {isAr ? 'F9: قارئ الأشرطة' : 'F9: Strip Counter'}
+            </button>
+          </ServiceGate>
           {onOpenSalesPatterns && (
             <button
               type="button"
@@ -646,14 +653,16 @@ export function Format1InlineGrid({
                         className="h-8 border-primary/60 bg-background text-xs font-medium focus-visible:ring-1 focus-visible:ring-primary shadow-xs pr-14"
                       />
                       <div className="absolute right-1.5 top-1.5 flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => setStripScannerOpen(true)}
-                          className="h-5 w-5 rounded flex items-center justify-center text-teal-600 dark:text-teal-400 hover:bg-teal-500/10 transition-colors"
-                          title="Camera AI Optical Strip Counter (F9)"
-                        >
-                          <Scissors className="h-3.5 w-3.5" />
-                        </button>
+                        <ServiceGate service="camera_billing">
+                          <button
+                            type="button"
+                            onClick={() => setStripScannerOpen(true)}
+                            className="h-5 w-5 rounded flex items-center justify-center text-teal-600 dark:text-teal-400 hover:bg-teal-500/10 transition-colors"
+                            title="Camera AI Optical Strip Counter (F9)"
+                          >
+                            <Scissors className="h-3.5 w-3.5" />
+                          </button>
+                        </ServiceGate>
                         <button
                           type="button"
                           onClick={() => setBarcodeScannerOpen(true)}

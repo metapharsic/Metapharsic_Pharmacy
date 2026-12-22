@@ -5,6 +5,7 @@ import { ZodError } from 'zod'
 import { requirePermission } from '@/lib/auth/auth-helpers'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { getFinanceSummary } from '@/lib/finance/finance-service'
+import { withService } from '@/lib/services/with-service'
 import { financeDateRangeSchema } from '@/lib/validations/finance'
 
 function statusFor(message: string) {
@@ -14,7 +15,7 @@ function statusFor(message: string) {
   return 500
 }
 
-export async function GET(req: NextRequest) {
+async function handleGet(req: NextRequest) {
   try {
     const user = await requirePermission(PERMISSIONS.FINANCE_READ)
     const query = financeDateRangeSchema.parse(Object.fromEntries(req.nextUrl.searchParams))
@@ -42,3 +43,5 @@ export async function GET(req: NextRequest) {
     )
   }
 }
+
+export const GET = withService('accounts', handleGet)

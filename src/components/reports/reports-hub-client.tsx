@@ -30,6 +30,7 @@ import Link from 'next/link'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 
 import { WhatsAppInvoiceDialog } from '@/components/sales/whatsapp-invoice-dialog'
+import { ServiceGate, useServices } from '@/components/services/services-provider'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -137,7 +138,11 @@ type DoctorReportRow = {
 }
 
 export function ReportsHubClient() {
-  const [activeTab, setActiveTab] = useState('sales')
+  const isOn = useServices()
+  const [chosenTab, setActiveTab] = useState('sales')
+  const tabOff =
+    (chosenTab === 'doctors' && !isOn('doctor_commissions')) || (chosenTab === 'drawer' && !isOn('camera_drawer'))
+  const activeTab = tabOff ? 'sales' : chosenTab
   const [search, setSearch] = useState('')
   const [period, setPeriod] = useState<'daily' | 'weekly' | 'monthly' | 'custom'>('monthly')
   const router_unused = undefined
@@ -595,16 +600,18 @@ export function ReportsHubClient() {
               Download Excel
             </Button>
 
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => openWhatsAppReportShare(period === 'custom' ? 'daily' : period)}
-              className="h-9 text-xs text-emerald-600 border-emerald-500/30 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 gap-1.5 font-medium"
-              title="Share report summary via WhatsApp"
-            >
-              <MessageSquare className="h-3.5 w-3.5" />
-              Share WhatsApp
-            </Button>
+            <ServiceGate service="whatsapp">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => openWhatsAppReportShare(period === 'custom' ? 'daily' : period)}
+                className="h-9 text-xs text-emerald-600 border-emerald-500/30 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 gap-1.5 font-medium"
+                title="Share report summary via WhatsApp"
+              >
+                <MessageSquare className="h-3.5 w-3.5" />
+                Share WhatsApp
+              </Button>
+            </ServiceGate>
 
             <Button
               variant="outline"
@@ -630,61 +637,67 @@ export function ReportsHubClient() {
             <Pill className="h-3.5 w-3.5" />
             Prescriptions &amp; Dispensing ({prescriptions.length})
           </TabsTrigger>
-          <TabsTrigger value="doctors" className="gap-2 text-xs font-semibold">
-            <Stethoscope className="h-3.5 w-3.5" />
-            Doctors &amp; Referrals ({doctors.length})
-          </TabsTrigger>
-          <TabsTrigger value="drawer" className="gap-2 text-xs font-semibold">
-            <Camera className="h-3.5 w-3.5 text-teal-600" />
-            Cash Drawer Intelligence &amp; Surveillance ({drawerAnalytics?.events?.length || 0})
-          </TabsTrigger>
+          <ServiceGate service="doctor_commissions">
+            <TabsTrigger value="doctors" className="gap-2 text-xs font-semibold">
+              <Stethoscope className="h-3.5 w-3.5" />
+              Doctors &amp; Referrals ({doctors.length})
+            </TabsTrigger>
+          </ServiceGate>
+          <ServiceGate service="camera_drawer">
+            <TabsTrigger value="drawer" className="gap-2 text-xs font-semibold">
+              <Camera className="h-3.5 w-3.5 text-teal-600" />
+              Cash Drawer Intelligence &amp; Surveillance ({drawerAnalytics?.events?.length || 0})
+            </TabsTrigger>
+          </ServiceGate>
         </TabsList>
 
         {/* ─── TAB 1: SALES REPORT ────────────────────────────── */}
         <TabsContent value="sales" className="space-y-4">
           {/* WhatsApp Executive Summary Action Bar for Daily, Weekly, and Monthly */}
-          <div className="flex flex-wrap items-center justify-between gap-2.5 p-3 rounded-lg border border-emerald-500/30 bg-emerald-950/10 dark:bg-emerald-950/20">
-            <div className="flex items-center gap-2">
-              <MessageSquare className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
-              <div>
-                <span className="text-xs font-semibold text-foreground">
-                  WhatsApp Executive Report Digests
-                </span>
-                <p className="text-[11px] text-muted-foreground">
-                  Instant 1-click financial and operational summaries formatted for WhatsApp
-                </p>
+          <ServiceGate service="whatsapp">
+            <div className="flex flex-wrap items-center justify-between gap-2.5 p-3 rounded-lg border border-emerald-500/30 bg-emerald-950/10 dark:bg-emerald-950/20">
+              <div className="flex items-center gap-2">
+                <MessageSquare className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                <div>
+                  <span className="text-xs font-semibold text-foreground">
+                    WhatsApp Executive Report Digests
+                  </span>
+                  <p className="text-[11px] text-muted-foreground">
+                    Instant 1-click financial and operational summaries formatted for WhatsApp
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => openWhatsAppReportShare('daily')}
+                  className={`h-7 text-xs border-emerald-500/40 gap-1.5 font-medium ${period === 'daily' ? 'bg-emerald-600 text-white hover:bg-emerald-700' : 'text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10'}`}
+                >
+                  <MessageSquare className="h-3 w-3" />
+                  Daily Digest
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => openWhatsAppReportShare('weekly')}
+                  className={`h-7 text-xs border-emerald-500/40 gap-1.5 font-medium ${period === 'weekly' ? 'bg-emerald-600 text-white hover:bg-emerald-700' : 'text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10'}`}
+                >
+                  <MessageSquare className="h-3 w-3" />
+                  Weekly Digest
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => openWhatsAppReportShare('monthly')}
+                  className={`h-7 text-xs border-emerald-500/40 gap-1.5 font-medium ${period === 'monthly' ? 'bg-emerald-600 text-white hover:bg-emerald-700' : 'text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10'}`}
+                >
+                  <MessageSquare className="h-3 w-3" />
+                  Monthly Digest
+                </Button>
               </div>
             </div>
-            <div className="flex items-center gap-1.5">
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => openWhatsAppReportShare('daily')}
-                className={`h-7 text-xs border-emerald-500/40 gap-1.5 font-medium ${period === 'daily' ? 'bg-emerald-600 text-white hover:bg-emerald-700' : 'text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10'}`}
-              >
-                <MessageSquare className="h-3 w-3" />
-                Daily Digest
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => openWhatsAppReportShare('weekly')}
-                className={`h-7 text-xs border-emerald-500/40 gap-1.5 font-medium ${period === 'weekly' ? 'bg-emerald-600 text-white hover:bg-emerald-700' : 'text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10'}`}
-              >
-                <MessageSquare className="h-3 w-3" />
-                Weekly Digest
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={() => openWhatsAppReportShare('monthly')}
-                className={`h-7 text-xs border-emerald-500/40 gap-1.5 font-medium ${period === 'monthly' ? 'bg-emerald-600 text-white hover:bg-emerald-700' : 'text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10'}`}
-              >
-                <MessageSquare className="h-3 w-3" />
-                Monthly Digest
-              </Button>
-            </div>
-          </div>
+          </ServiceGate>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <Card>
               <CardContent className="p-3">
@@ -1397,15 +1410,17 @@ export function ReportsHubClient() {
             <DialogTitle className="flex items-center justify-between">
               <span>Invoice {selectedSale?.invoiceNumber}</span>
               <div className="flex items-center gap-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setInvoiceWhatsAppOpen(true)}
-                  className="h-7 text-xs text-emerald-600 border-emerald-500/30 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 gap-1 font-medium"
-                >
-                  <MessageSquare className="h-3 w-3" />
-                  Share WhatsApp
-                </Button>
+                <ServiceGate service="whatsapp">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setInvoiceWhatsAppOpen(true)}
+                    className="h-7 text-xs text-emerald-600 border-emerald-500/30 hover:bg-emerald-50 dark:hover:bg-emerald-950/30 gap-1 font-medium"
+                  >
+                    <MessageSquare className="h-3 w-3" />
+                    Share WhatsApp
+                  </Button>
+                </ServiceGate>
                 <Badge variant={selectedSale?.status === 'COMPLETED' ? 'success' : 'destructive'}>
                   {selectedSale?.status}
                 </Badge>

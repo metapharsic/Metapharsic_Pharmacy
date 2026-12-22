@@ -5,6 +5,7 @@ import { useState } from 'react'
 
 import { ReceiptInvoice, type ReceiptData } from '@/components/pos/receipt-invoice'
 import { WhatsAppInvoiceDialog } from '@/components/sales/whatsapp-invoice-dialog'
+import { ServiceGate } from '@/components/services/services-provider'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -65,15 +66,17 @@ export function SaleInvoiceDialog({
                 <FileSpreadsheet className="h-3.5 w-3.5" />
                 Excel (.xlsx)
               </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                onClick={handleOpenWhatsApp}
-                className="gap-1.5 h-8 text-xs font-semibold text-emerald-600 border-emerald-500/30 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
-              >
-                <MessageSquare className="h-3.5 w-3.5" />
-                Share WhatsApp
-              </Button>
+              <ServiceGate service="whatsapp">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={handleOpenWhatsApp}
+                  className="gap-1.5 h-8 text-xs font-semibold text-emerald-600 border-emerald-500/30 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
+                >
+                  <MessageSquare className="h-3.5 w-3.5" />
+                  Share WhatsApp
+                </Button>
+              </ServiceGate>
               <Button
                 variant="outline"
                 size="sm"
@@ -100,16 +103,18 @@ export function SaleInvoiceDialog({
         Excel
       </Button>
 
-      <Button
-        variant="outline"
-        size="sm"
-        onClick={handleOpenWhatsApp}
-        className="gap-2 text-emerald-600 border-emerald-500/30 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
-        title="Share official tax invoice via WhatsApp"
-      >
-        <MessageSquare className="h-4 w-4" />
-        WhatsApp
-      </Button>
+      <ServiceGate service="whatsapp">
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={handleOpenWhatsApp}
+          className="gap-2 text-emerald-600 border-emerald-500/30 hover:bg-emerald-50 dark:hover:bg-emerald-950/30"
+          title="Share official tax invoice via WhatsApp"
+        >
+          <MessageSquare className="h-4 w-4" />
+          WhatsApp
+        </Button>
+      </ServiceGate>
 
       <Button
         variant="outline"

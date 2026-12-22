@@ -5,6 +5,7 @@ import { ZodError } from 'zod'
 import { requirePermission } from '@/lib/auth/auth-helpers'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { createGrn } from '@/lib/purchases/purchase-service'
+import { isServiceOnForPurchase } from '@/lib/services/service-access'
 import { syncPurchaseToTally } from '@/lib/tally/tally-sync-service'
 import { createGrnSchema } from '@/lib/validations/purchase'
 
@@ -57,11 +58,9 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     const result = await createGrn(command, user)
 
     // Non-blocking real-time auto-push to Tally as Purchase Voucher
-    try {
-      void syncPurchaseToTally(params.id)
-    } catch {
-      // Ignored
-    }
+    void isServiceOnForPurchase(params.id, 'tally')
+      .then((on) => (on ? syncPurchaseToTally(params.id) : null))
+      .catch(() => null)
 
     return NextResponse.json({ success: true, data: result }, { status: 201 })
   } catch (err) {

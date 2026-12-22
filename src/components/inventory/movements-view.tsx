@@ -40,6 +40,7 @@ import {
   type MovementRow,
   type MovementType,
 } from '@/components/inventory/movements-table'
+import { useServices } from '@/components/services/services-provider'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -87,6 +88,7 @@ export function MovementsView({
   initialPagination,
   initialBranchId,
 }: MovementsViewProps) {
+  const vendorReturnOn = useServices()('purchase_returns')
   const toast = useToast()
 
   const [rows, setRows] = useState<MovementRow[]>(initialRows)
@@ -613,7 +615,7 @@ export function MovementsView({
         rows={rows}
         isLoading={loading}
         onRelocate={handleRelocateClick}
-        onVendorReturn={handleVendorReturnClick}
+        onVendorReturn={vendorReturnOn ? handleVendorReturnClick : undefined}
       />
 
       {/* Modals */}

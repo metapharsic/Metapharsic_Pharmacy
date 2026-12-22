@@ -5,6 +5,7 @@ import { requireAuth } from '@/lib/auth/auth-helpers'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { assertBranchAccess } from '@/lib/inventory/branch-access'
 import { getAgencyPurchases, lookupBatchPurchaseHistory } from '@/lib/purchases/agency-purchase-service'
+import { withService } from '@/lib/services/with-service'
 
 function errStatus(msg: string) {
   if (msg === 'Unauthorized') return 401
@@ -14,7 +15,7 @@ function errStatus(msg: string) {
 }
 
 // GET /api/purchases/agency?search=&supplierId=&branchId=&batchNumber=
-export async function GET(req: NextRequest) {
+async function handleGet(req: NextRequest) {
   try {
     const user = await requireAuth()
     const canAccess =
@@ -68,3 +69,5 @@ export async function GET(req: NextRequest) {
     )
   }
 }
+
+export const GET = withService('agency_bills', handleGet)

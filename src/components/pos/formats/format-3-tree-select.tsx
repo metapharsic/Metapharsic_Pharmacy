@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
+import { useServices } from '@/components/services/services-provider'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -67,6 +68,7 @@ export function Format3TreeSelect({
 }: BillingFormatComponentProps) {
   const [search, setSearch] = useState('')
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({})
+  const substitutesOn = useServices()('substitutes')
   const [substitutesMap, setSubstitutesMap] = useState<Record<string, any[]>>({})
   const [focusedIndex, setFocusedIndex] = useState(0)
 
@@ -79,6 +81,7 @@ export function Format3TreeSelect({
 
   // Fetch generic substitutes for any OOS products in products list
   useEffect(() => {
+    if (!substitutesOn) return
     const oosProducts = products.filter((p) => p.availableQuantity <= 0)
     if (oosProducts.length === 0) return
 
@@ -100,7 +103,7 @@ export function Format3TreeSelect({
         })
         .catch(() => {})
     })
-  }, [products, branchId, substitutesMap])
+  }, [products, branchId, substitutesMap, substitutesOn])
 
   // Group matching products into Brand -> Variants tree
   const treeData = useMemo(() => {

@@ -4,11 +4,12 @@ import { NextResponse } from 'next/server'
 import { requirePermission } from '@/lib/auth/auth-helpers'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { getProductSubstitutes } from '@/lib/products/product-service'
+import { withService } from '@/lib/services/with-service'
 
 type RouteParams = { params: { id: string } }
 
 // GET /api/products/:id/substitutes
-export async function GET(_req: NextRequest, { params }: RouteParams) {
+async function handleGet(_req: NextRequest, { params }: RouteParams) {
   try {
     await requirePermission(PERMISSIONS.PRODUCTS_READ)
 
@@ -21,3 +22,5 @@ export async function GET(_req: NextRequest, { params }: RouteParams) {
     return NextResponse.json({ success: false, error: { code: 'ERROR', message } }, { status })
   }
 }
+
+export const GET = withService('substitutes', handleGet)

@@ -30,6 +30,7 @@ import {
   Wallet,
 } from 'lucide-react'
 
+import { ServiceGate } from '@/components/services/services-provider'
 import { SourcingMatrixModal } from '@/components/suppliers/sourcing-matrix-modal'
 import { SupplierRegistrationDialog } from '@/components/suppliers/supplier-registration-dialog'
 import { Badge } from '@/components/ui/badge'
@@ -138,15 +139,17 @@ export function SuppliersView({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setSourcingModalOpen(true)}
-            className="h-8 gap-1.5 text-xs border-primary/40 text-primary hover:bg-primary/10 font-semibold"
-          >
-            <GitCompare className="h-3.5 w-3.5" />
-            Sourcing & Price Comparison
-          </Button>
+          <ServiceGate service="purchase_planning">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setSourcingModalOpen(true)}
+              className="h-8 gap-1.5 text-xs border-primary/40 text-primary hover:bg-primary/10 font-semibold"
+            >
+              <GitCompare className="h-3.5 w-3.5" />
+              Sourcing & Price Comparison
+            </Button>
+          </ServiceGate>
 
           <SupplierRegistrationDialog onSuccess={() => void loadSuppliers()} />
         </div>

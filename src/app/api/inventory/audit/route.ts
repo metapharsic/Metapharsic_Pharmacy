@@ -9,6 +9,7 @@ import {
   runMultiThreadedInventoryAudit,
   getLatestInventoryAudit,
 } from '@/lib/inventory/inventory-audit-service'
+import { withService } from '@/lib/services/with-service'
 
 async function resolveAuditBranchAndOrg(user: any, requestedBranchId?: string) {
   let branchId = await resolveBranchScope(user, requestedBranchId)
@@ -43,7 +44,7 @@ async function resolveAuditBranchAndOrg(user: any, requestedBranchId?: string) {
 }
 
 // GET /api/inventory/audit?branchId=
-export async function GET(req: NextRequest) {
+async function handleGet(req: NextRequest) {
   try {
     const user = await requireAnyPermission([
       PERMISSIONS.INVENTORY_READ,
@@ -88,7 +89,7 @@ export async function GET(req: NextRequest) {
 
 // POST /api/inventory/audit
 // Body: { branchId?: string, title?: string, auditType?: string, physicalCounts?: Record<string, number> }
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   try {
     const user = await requireAnyPermission([
       PERMISSIONS.INVENTORY_ADJUST,
@@ -132,3 +133,5 @@ export async function POST(req: NextRequest) {
   }
 }
 
+export const GET = withService('stock_audit', handleGet)
+export const POST = withService('stock_audit', handlePost)

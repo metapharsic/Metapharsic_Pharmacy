@@ -7,6 +7,7 @@ import { prisma } from '@/lib/db/prisma'
 import { resolveBranchScope } from '@/lib/inventory/branch-access'
 import { DailyClosingDigestService } from '@/lib/reports/daily-closing-digest-service'
 import { ExecutiveDigestService } from '@/lib/reports/executive-digest-service'
+import { withService } from '@/lib/services/with-service'
 import { WhatsAppService } from '@/lib/whatsapp/whatsapp-service'
 
 interface PostRequestBody {
@@ -123,7 +124,7 @@ export async function GET(req: NextRequest) {
  * Dispatch digest or custom WhatsApp message.
  * Supports body: { period?: 'daily'|'weekly'|'monthly', phone?: string, message?: string }
  */
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   try {
     const session = await getSession()
     if (!session?.user) {
@@ -231,3 +232,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: false, error: errorMessage }, { status: 500 })
   }
 }
+
+export const POST = withService('whatsapp', handlePost)

@@ -7,6 +7,7 @@
 import { useRouter } from 'next/navigation'
 import { useState } from 'react'
 
+import { ServiceGate } from '@/components/services/services-provider'
 import { Button } from '@/components/ui/button'
 import {
   Card,
@@ -146,14 +147,16 @@ export function PrescriptionForm({ branches, defaultBranchId }: PrescriptionForm
               Register a patient prescription for verification and dispensing
             </CardDescription>
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            className="flex items-center gap-1.5 border-blue-300 bg-blue-50/50 hover:bg-blue-100/70 text-blue-700 shadow-2xs"
-            onClick={() => setIsScanModalOpen(true)}
-          >
-            <span>⚡ AI / OCR Scan Rx</span>
-          </Button>
+          <ServiceGate service="prescription_scan">
+            <Button
+              type="button"
+              variant="outline"
+              className="flex items-center gap-1.5 border-blue-300 bg-blue-50/50 hover:bg-blue-100/70 text-blue-700 shadow-2xs"
+              onClick={() => setIsScanModalOpen(true)}
+            >
+              <span>⚡ AI / OCR Scan Rx</span>
+            </Button>
+          </ServiceGate>
         </CardHeader>
         <CardContent className="space-y-4">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

@@ -4,6 +4,7 @@ import { NextResponse } from 'next/server'
 import { requirePermission } from '@/lib/auth/auth-helpers'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { approvePurchaseRequisition } from '@/lib/purchases/purchase-lifecycle-service'
+import { withService } from '@/lib/services/with-service'
 
 type RouteParams = { params: { id: string } }
 
@@ -14,7 +15,7 @@ function errStatus(msg: string) {
   return 400
 }
 
-export async function POST(_req: NextRequest, { params }: RouteParams) {
+async function handlePost(_req: NextRequest, { params }: RouteParams) {
   try {
     const user = await requirePermission(PERMISSIONS.PURCHASES_UPDATE)
     const result = await approvePurchaseRequisition(params.id, user)
@@ -27,3 +28,5 @@ export async function POST(_req: NextRequest, { params }: RouteParams) {
     )
   }
 }
+
+export const POST = withService('purchase_planning', handlePost)

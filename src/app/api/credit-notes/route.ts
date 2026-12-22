@@ -5,6 +5,7 @@ import { ZodError } from 'zod'
 import { requirePermission } from '@/lib/auth/auth-helpers'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { listCreditNotes } from '@/lib/returns/sale-return-service'
+import { withService } from '@/lib/services/with-service'
 import { creditNoteQuerySchema } from '@/lib/validations/sale-return'
 
 function errStatus(msg: string) {
@@ -15,7 +16,7 @@ function errStatus(msg: string) {
   return 400
 }
 
-export async function GET(req: NextRequest) {
+async function handleGet(req: NextRequest) {
   try {
     const user = await requirePermission(PERMISSIONS.RETURNS_READ)
     const query = creditNoteQuerySchema.parse(Object.fromEntries(req.nextUrl.searchParams))
@@ -46,3 +47,5 @@ export async function GET(req: NextRequest) {
     )
   }
 }
+
+export const GET = withService('sales_returns', handleGet)

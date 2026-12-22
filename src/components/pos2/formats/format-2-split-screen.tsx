@@ -1,5 +1,6 @@
 'use client'
 
+import { ServiceGate, useServices } from '@/components/services/services-provider'
 import { formatRack } from '@/lib/utils/rack'
 
 import { format, isValid, parseISO } from 'date-fns'
@@ -59,7 +60,9 @@ export function Format2SplitScreen({
   onOpenSalesPatterns,
 }: BillingFormatComponentProps) {
   const [search, setSearch] = useState('')
-  const [activePane, setActivePane] = useState<'strengths' | 'substitutes'>('strengths')
+  const substitutesOn = useServices()('substitutes')
+  const [chosenPane, setActivePane] = useState<'strengths' | 'substitutes'>('strengths')
+  const activePane = substitutesOn ? chosenPane : 'strengths'
   const [selectedStrengthIndex, setSelectedStrengthIndex] = useState(0)
   const [selectedSubIndex, setSelectedSubIndex] = useState(0)
   const [substitutes, setSubstitutes] = useState<any[]>([])
@@ -104,7 +107,7 @@ export function Format2SplitScreen({
 
   // Fetch in-stock generic equivalents
   useEffect(() => {
-    if (!currentProduct?.genericName && !search.trim()) {
+    if (!substitutesOn || (!currentProduct?.genericName && !search.trim())) {
       setSubstitutes([])
       return
     }
@@ -135,7 +138,7 @@ export function Format2SplitScreen({
     return () => {
       cancelled = true
     }
-  }, [currentProduct, search, branchId])
+  }, [currentProduct, search, branchId, substitutesOn])
 
   // If current brand item is OOS, automatically highlight substitute pane
   useEffect(() => {
@@ -475,18 +478,20 @@ export function Format2SplitScreen({
             >
               Left Box: Strengths & Forms
             </Badge>
-            <Badge
-              variant={activePane === 'substitutes' ? 'default' : 'outline'}
-              className="text-[10px] cursor-pointer"
-              onClick={() => setActivePane('substitutes')}
-            >
-              Right Box: In-Stock Equivalents
-            </Badge>
+            <ServiceGate service="substitutes">
+              <Badge
+                variant={activePane === 'substitutes' ? 'default' : 'outline'}
+                className="text-[10px] cursor-pointer"
+                onClick={() => setActivePane('substitutes')}
+              >
+                Right Box: In-Stock Equivalents
+              </Badge>
+            </ServiceGate>
           </div>
         </div>
 
         {/* Dock Dual-Box Matrix View */}
-        <div className="flex-1 grid grid-cols-1 md:grid-cols-2 gap-3 p-3 overflow-hidden">
+        <div className={cn('flex-1 grid grid-cols-1 gap-3 p-3 overflow-hidden', substitutesOn && 'md:grid-cols-2')}>
           {/* Left Box: Available Strengths & Forms for Requested Brand */}
           <div
             className={`flex flex-col rounded-xl border p-2.5 transition-all overflow-hidden ${
@@ -563,84 +568,86 @@ export function Format2SplitScreen({
           </div>
 
           {/* Right Box: In-Stock Equivalents (Same Generic Formula) */}
-          <div
-            className={`flex flex-col rounded-xl border p-2.5 transition-all overflow-hidden ${
-              activePane === 'substitutes'
-                ? 'border-teal-500 bg-teal-500/[0.03] ring-1 ring-teal-500/40 shadow-xs'
-                : 'border-border/70 bg-card/60'
-            }`}
-          >
-            <div className="flex items-center justify-between border-b border-border/50 pb-1.5 mb-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-teal-700 dark:text-teal-300 flex items-center gap-1.5">
-                <Zap className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
-                In-Stock Equivalents (Same Formula)
-              </span>
-              <span className="text-[10px] font-mono text-muted-foreground">
-                (Press Tab to jump here)
-              </span>
-            </div>
+          <ServiceGate service="substitutes">
+            <div
+              className={`flex flex-col rounded-xl border p-2.5 transition-all overflow-hidden ${
+                activePane === 'substitutes'
+                  ? 'border-teal-500 bg-teal-500/[0.03] ring-1 ring-teal-500/40 shadow-xs'
+                  : 'border-border/70 bg-card/60'
+              }`}
+            >
+              <div className="flex items-center justify-between border-b border-border/50 pb-1.5 mb-2">
+                <span className="text-xs font-bold uppercase tracking-wider text-teal-700 dark:text-teal-300 flex items-center gap-1.5">
+                  <Zap className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
+                  In-Stock Equivalents (Same Formula)
+                </span>
+                <span className="text-[10px] font-mono text-muted-foreground">
+                  (Press Tab to jump here)
+                </span>
+              </div>
 
-            <div className="flex-1 overflow-y-auto space-y-1.5 pr-1">
-              {loadingSubs ? (
-                <div className="h-full flex items-center justify-center text-xs text-muted-foreground">
-                  Searching live database for salt substitutes...
-                </div>
-              ) : substitutes.length === 0 ? (
-                <div className="h-full flex items-center justify-center text-xs text-muted-foreground italic">
-                  No generic equivalents with active branch stock found.
-                </div>
-              ) : (
-                substitutes.map((sub, sIdx) => {
-                  const isSelected = activePane === 'substitutes' && selectedSubIndex === sIdx
+              <div className="flex-1 overflow-y-auto space-y-1.5 pr-1">
+                {loadingSubs ? (
+                  <div className="h-full flex items-center justify-center text-xs text-muted-foreground">
+                    Searching live database for salt substitutes...
+                  </div>
+                ) : substitutes.length === 0 ? (
+                  <div className="h-full flex items-center justify-center text-xs text-muted-foreground italic">
+                    No generic equivalents with active branch stock found.
+                  </div>
+                ) : (
+                  substitutes.map((sub, sIdx) => {
+                    const isSelected = activePane === 'substitutes' && selectedSubIndex === sIdx
 
-                  return (
-                    <div
-                      key={sub.id}
-                      onClick={() => {
-                        setSelectedSubIndex(sIdx)
-                        setActivePane('substitutes')
-                        handleAddSubstitute(sub)
-                      }}
-                      className={`flex items-center justify-between p-2 rounded-lg border text-xs cursor-pointer transition-all ${
-                        isSelected
-                          ? 'border-teal-600 bg-teal-500/15 font-semibold ring-1 ring-teal-600/30'
-                          : 'border-border/50 bg-background hover:border-teal-500/40 hover:bg-teal-500/5'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="font-mono text-[10px] uppercase font-bold text-teal-700 dark:text-teal-300 bg-teal-500/10 px-1 py-0.5 rounded">
-                          [{sub.unitOfMeasure.slice(0, 3)}]
-                        </span>
-                        <div className="truncate">
-                          <span className="font-medium text-foreground">{sub.name}</span>
-                          <span className="text-[10px] text-muted-foreground ml-1.5 font-normal">
-                            | {sub.manufacturer}
+                    return (
+                      <div
+                        key={sub.id}
+                        onClick={() => {
+                          setSelectedSubIndex(sIdx)
+                          setActivePane('substitutes')
+                          handleAddSubstitute(sub)
+                        }}
+                        className={`flex items-center justify-between p-2 rounded-lg border text-xs cursor-pointer transition-all ${
+                          isSelected
+                            ? 'border-teal-600 bg-teal-500/15 font-semibold ring-1 ring-teal-600/30'
+                            : 'border-border/50 bg-background hover:border-teal-500/40 hover:bg-teal-500/5'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="font-mono text-[10px] uppercase font-bold text-teal-700 dark:text-teal-300 bg-teal-500/10 px-1 py-0.5 rounded">
+                            [{sub.unitOfMeasure.slice(0, 3)}]
+                          </span>
+                          <div className="truncate">
+                            <span className="font-medium text-foreground">{sub.name}</span>
+                            <span className="text-[10px] text-muted-foreground ml-1.5 font-normal">
+                              | {sub.manufacturer}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-3 shrink-0 ml-2">
+                          {sub.rack && (
+                            <span className="text-[10px] font-mono text-amber-700 dark:text-amber-300 bg-amber-500/10 px-1 rounded">
+                              Rack: {formatRack(sub.rack)}
+                            </span>
+                          )}
+                          <Badge
+                            variant="secondary"
+                            className="font-mono font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-500/10"
+                          >
+                            Stock: {sub.availableQuantity}
+                          </Badge>
+                          <span className="font-mono font-bold text-foreground">
+                            {formatCurrency(sub.mrp)}
                           </span>
                         </div>
                       </div>
-
-                      <div className="flex items-center gap-3 shrink-0 ml-2">
-                        {sub.rack && (
-                          <span className="text-[10px] font-mono text-amber-700 dark:text-amber-300 bg-amber-500/10 px-1 rounded">
-                            Rack: {formatRack(sub.rack)}
-                          </span>
-                        )}
-                        <Badge
-                          variant="secondary"
-                          className="font-mono font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-500/10"
-                        >
-                          Stock: {sub.availableQuantity}
-                        </Badge>
-                        <span className="font-mono font-bold text-foreground">
-                          {formatCurrency(sub.mrp)}
-                        </span>
-                      </div>
-                    </div>
-                  )
-                })
-              )}
+                    )
+                  })
+                )}
+              </div>
             </div>
-          </div>
+          </ServiceGate>
         </div>
 
         {/* Action & Total Bar */}

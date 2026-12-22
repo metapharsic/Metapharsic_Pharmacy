@@ -62,6 +62,7 @@ import { SalesPatternModal } from '@/components/inventory/sales-pattern-modal'
 import { AutoPoModal } from '@/components/purchases/auto-po-modal'
 import { AiStripScannerModal } from '@/components/scanner/ai-strip-scanner-modal'
 import { BarcodeScannerModal } from '@/components/scanner/barcode-scanner-modal'
+import { ServiceGate, useServices } from '@/components/services/services-provider'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -138,7 +139,9 @@ export function InventoryOverview({
   const [adminTargetRow, setAdminTargetRow] = useState<InventoryRow | null>(null)
 
   // Active Tab with URL synchronization
-  const [activeTab, setActiveTab] = useState<InventoryTab>('stock')
+  const isOn = useServices()
+  const [chosenTab, setActiveTab] = useState<InventoryTab>('stock')
+  const activeTab = chosenTab === 'dead_stock' && !isOn('dead_stock') ? 'stock' : chosenTab
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
@@ -507,29 +510,33 @@ export function InventoryOverview({
 
           {/* Quick Global Action Pill: AI Strip Scanner & Adjust Stock */}
           <div className="flex items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setSelectedTabletProduct(null)
-                setSalesPatternOpen(true)
-              }}
-              className="gap-1.5 bg-gradient-to-r from-amber-500/10 via-orange-500/10 to-amber-600/10 border-amber-500/40 text-amber-700 dark:text-amber-300 hover:bg-amber-600 hover:text-white font-semibold text-xs shadow-xs transition-all"
-            >
-              <Zap className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 fill-amber-500/20" />
-              <span>⚡ Sales Patterns &amp; 1-Tab Billing</span>
-            </Button>
+            <ServiceGate service="sales_patterns">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setSelectedTabletProduct(null)
+                  setSalesPatternOpen(true)
+                }}
+                className="gap-1.5 bg-gradient-to-r from-amber-500/10 via-orange-500/10 to-amber-600/10 border-amber-500/40 text-amber-700 dark:text-amber-300 hover:bg-amber-600 hover:text-white font-semibold text-xs shadow-xs transition-all"
+              >
+                <Zap className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400 fill-amber-500/20" />
+                <span>⚡ Sales Patterns &amp; 1-Tab Billing</span>
+              </Button>
+            </ServiceGate>
 
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setAiScannerOpen(true)}
-              className="gap-1.5 bg-gradient-to-r from-purple-500/10 via-indigo-500/10 to-primary/10 border-purple-500/40 text-purple-700 dark:text-purple-300 hover:bg-purple-600 hover:text-white font-semibold text-xs shadow-xs transition-all"
-            >
-              <Camera className="h-3.5 w-3.5 text-purple-600 dark:text-purple-400" />
-              <Sparkles className="h-3 w-3 text-amber-500 animate-pulse" />
-              <span>AI Strip Scanner</span>
-            </Button>
+            <ServiceGate service="camera_billing">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setAiScannerOpen(true)}
+                className="gap-1.5 bg-gradient-to-r from-purple-500/10 via-indigo-500/10 to-primary/10 border-purple-500/40 text-purple-700 dark:text-purple-300 hover:bg-purple-600 hover:text-white font-semibold text-xs shadow-xs transition-all"
+              >
+                <Camera className="h-3.5 w-3.5 text-purple-600 dark:text-purple-400" />
+                <Sparkles className="h-3 w-3 text-amber-500 animate-pulse" />
+                <span>AI Strip Scanner</span>
+              </Button>
+            </ServiceGate>
 
             <Button
               variant="outline"
@@ -589,15 +596,17 @@ export function InventoryOverview({
               <Clock className="h-3 w-3 mr-1" />
               {isAr ? `قريب الصلاحية (${summary?.nearExpiryBatchesCount ?? 1})` : `FEFO Near Expiry (${summary?.nearExpiryBatchesCount ?? 1})`}
             </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => handleSelectTab('dead_stock')}
-              className="h-7 text-xs px-2.5 font-medium text-destructive hover:bg-destructive/10"
-            >
-              <TrendingDown className="h-3 w-3 mr-1" />
-              {isAr ? 'رادار الرواكد' : 'Dead Stock Radar'}
-            </Button>
+            <ServiceGate service="dead_stock">
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => handleSelectTab('dead_stock')}
+                className="h-7 text-xs px-2.5 font-medium text-destructive hover:bg-destructive/10"
+              >
+                <TrendingDown className="h-3 w-3 mr-1" />
+                {isAr ? 'رادار الرواكد' : 'Dead Stock Radar'}
+              </Button>
+            </ServiceGate>
             <Button
               variant="ghost"
               size="sm"
@@ -683,15 +692,17 @@ export function InventoryOverview({
                 <span>{isAr ? 'قارئ الباركود' : 'Barcode Gun'}</span>
               </Button>
 
-              <Button
-                variant="default"
-                size="sm"
-                onClick={() => setAutoPoOpen(true)}
-                className="h-9 gap-1.5 bg-primary hover:bg-primary/90 text-xs"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>{isAr ? 'أمر شراء ذكي' : 'Auto-PO'}</span>
-              </Button>
+              <ServiceGate service="purchase_planning">
+                <Button
+                  variant="default"
+                  size="sm"
+                  onClick={() => setAutoPoOpen(true)}
+                  className="h-9 gap-1.5 bg-primary hover:bg-primary/90 text-xs"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>{isAr ? 'أمر شراء ذكي' : 'Auto-PO'}</span>
+                </Button>
+              </ServiceGate>
 
               {/* Export CSV */}
               <Button
@@ -820,19 +831,27 @@ export function InventoryOverview({
               handleOpenAdjustDialog({ id: row.productId, name: row.product.name })
             }
             onEditLocation={handleOpenLocationDialog}
-            onTabletSale={(row) => {
-              setSelectedTabletProduct({ id: row.productId, name: row.product.name })
-              setSalesPatternOpen(true)
-            }}
-            onViewSubstitutes={(row) => {
-              setSelectedSubstituteProduct({
-                id: row.productId,
-                name: row.product.name,
-                genericName: (row.product as any).genericName || null,
-                sku: row.product.sku,
-              })
-              setSubstitutesOpen(true)
-            }}
+            onTabletSale={
+              isOn('sales_patterns')
+                ? (row) => {
+                    setSelectedTabletProduct({ id: row.productId, name: row.product.name })
+                    setSalesPatternOpen(true)
+                  }
+                : undefined
+            }
+            onViewSubstitutes={
+              isOn('substitutes')
+                ? (row) => {
+                    setSelectedSubstituteProduct({
+                      id: row.productId,
+                      name: row.product.name,
+                      genericName: (row.product as any).genericName || null,
+                      sku: row.product.sku,
+                    })
+                    setSubstitutesOpen(true)
+                  }
+                : undefined
+            }
             isAdmin={isAdmin}
             onEditItem={(row) => {
               setAdminTargetRow(row)

@@ -40,6 +40,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { cn } from '@/lib/utils/cn'
+import { servicesForPage, type ServiceKey } from '@/lib/services/service-catalog'
 
 export interface ShortcutItem {
   keys: string[]
@@ -48,6 +49,13 @@ export interface ShortcutItem {
   category: 'POS & Billing' | 'Inventory & Purchases' | 'Clinical & Directory' | 'System Navigation'
   context?: string
   href?: string
+  /** Service this key belongs to, when it opens no page of its own. */
+  service?: ServiceKey
+}
+
+/** False when the shortcut belongs to a service that is off. */
+export function isShortcutOn(sc: ShortcutItem, isServiceOn: (key: ServiceKey) => boolean): boolean {
+  return (!sc.service || isServiceOn(sc.service)) && servicesForPage(sc.href ?? '').every(isServiceOn)
 }
 
 export const CHEMIST_SHORTCUTS: ShortcutItem[] = [
@@ -70,6 +78,7 @@ export const CHEMIST_SHORTCUTS: ShortcutItem[] = [
   {
     keys: ['F10'],
     action: 'Hold Current Bill',
+    service: 'held_bills',
     description: 'Suspends the active cart into the held queue so you can serve an urgent customer without losing items.',
     category: 'POS & Billing',
     context: 'In POS Counter',
@@ -77,6 +86,7 @@ export const CHEMIST_SHORTCUTS: ShortcutItem[] = [
   {
     keys: ['Ctrl', 'Shift', 'H'],
     action: 'Recall Held Bills',
+    service: 'held_bills',
     description: 'Opens held bill drawer to resume a previously suspended cart in one click.',
     category: 'POS & Billing',
     context: 'In POS Counter',
@@ -200,9 +210,10 @@ export const CHEMIST_SHORTCUTS: ShortcutItem[] = [
 interface KeyboardShortcutsDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
+  isServiceOn: (key: ServiceKey) => boolean
 }
 
-export function KeyboardShortcutsDialog({ open, onOpenChange }: KeyboardShortcutsDialogProps) {
+export function KeyboardShortcutsDialog({ open, onOpenChange, isServiceOn }: KeyboardShortcutsDialogProps) {
   const [search, setSearch] = useState('')
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL')
   const [viewMode, setViewMode] = useState<'tiles' | 'grid'>('tiles')
@@ -217,7 +228,7 @@ export function KeyboardShortcutsDialog({ open, onOpenChange }: KeyboardShortcut
       sc.action.toLowerCase().includes(q) ||
       sc.description.toLowerCase().includes(q) ||
       sc.keys.some((k) => k.toLowerCase().includes(q))
-    return matchCategory && matchSearch
+    return matchCategory && matchSearch && isShortcutOn(sc, isServiceOn)
   })
 
   const handlePrint = () => {

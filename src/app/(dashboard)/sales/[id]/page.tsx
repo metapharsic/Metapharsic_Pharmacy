@@ -5,6 +5,7 @@ import { notFound } from 'next/navigation'
 
 import { EditSaleDialog } from '@/components/sales/edit-sale-dialog'
 import { SaleInvoiceDialog } from '@/components/sales/sale-invoice-dialog'
+import { ServiceGate } from '@/components/services/services-provider'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -90,12 +91,14 @@ export default async function SaleDetailPage({ params }: { params: { id: string 
             <EditSaleDialog sale={JSON.parse(JSON.stringify(sale))} />
           )}
           {isReturnable && (
-            <Button asChild size="sm" variant="default">
-              <Link href={`${ROUTES.SALE_RETURNS_NEW}?saleId=${sale.id}`} className="gap-2">
-                <RotateCcw className="h-4 w-4" />
-                Process Return
-              </Link>
-            </Button>
+            <ServiceGate service="sales_returns">
+              <Button asChild size="sm" variant="default">
+                <Link href={`${ROUTES.SALE_RETURNS_NEW}?saleId=${sale.id}`} className="gap-2">
+                  <RotateCcw className="h-4 w-4" />
+                  Process Return
+                </Link>
+              </Button>
+            </ServiceGate>
           )}
           <SaleActionButtons saleId={sale.id} canCancel={(canCancel || isAdminOrManager) && sale.status === 'COMPLETED'} />
           <Button asChild variant="outline" size="sm">

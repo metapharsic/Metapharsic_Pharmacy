@@ -3,8 +3,9 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { requirePermission } from '@/lib/auth/auth-helpers'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { getLedgerById } from '@/lib/finance/finance-service'
+import { withService } from '@/lib/services/with-service'
 
-export async function GET(_req: NextRequest, { params }: { params: { id: string } }) {
+async function handleGet(_req: NextRequest, { params }: { params: { id: string } }) {
   try {
     const user = await requirePermission(PERMISSIONS.FINANCE_READ)
     const ledger = await getLedgerById(params.id, user)
@@ -22,3 +23,5 @@ export async function GET(_req: NextRequest, { params }: { params: { id: string 
     return NextResponse.json({ success: false, error: { code: 'ERROR', message } }, { status })
   }
 }
+
+export const GET = withService('accounts', handleGet)

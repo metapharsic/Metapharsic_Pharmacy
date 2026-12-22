@@ -105,7 +105,7 @@ export function DatabaseBackupDialog({ open, onOpenChange }: DatabaseBackupDialo
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}))
-        throw new Error(errorData.error || 'Failed to generate database backup')
+        throw new Error(errorData.message || errorData.error || 'Failed to generate database backup')
       }
 
       // Read custom telemetry headers
@@ -187,7 +187,7 @@ export function DatabaseBackupDialog({ open, onOpenChange }: DatabaseBackupDialo
 
       const data = await response.json()
       if (!response.ok) {
-        throw new Error(data.error || 'Failed to send backup email')
+        throw new Error(data.message || data.error || 'Failed to send backup email')
       }
 
       setProgressValue(100)

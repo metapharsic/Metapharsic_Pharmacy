@@ -45,10 +45,12 @@ import {
   BookOpen,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { ServiceGate, usePageOn, useServices } from '@/components/services/services-provider'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useI18n } from '@/lib/i18n/i18n-context'
+import type { ServiceKey } from '@/lib/services/service-catalog'
 import { formatCurrency } from '@/lib/utils/currency'
 import { formatDate } from '@/lib/utils/date'
 
@@ -97,6 +99,8 @@ interface WidgetDefinition {
   description: string
   badgeText: string
   sopNote: string
+  /** Shown only while all of these are on. */
+  services?: ServiceKey[]
 }
 
 const AVAILABLE_WIDGETS: WidgetDefinition[] = [
@@ -113,6 +117,7 @@ const AVAILABLE_WIDGETS: WidgetDefinition[] = [
   },
   {
     id: 'refill_reminders',
+    services: ['refills'],
     title: 'Automated Medicine Refill Reminders',
     category: 'automation',
     iconText: '⚡',
@@ -124,6 +129,7 @@ const AVAILABLE_WIDGETS: WidgetDefinition[] = [
   },
   {
     id: 'whatsapp_sms',
+    services: ['refills', 'whatsapp'],
     title: 'WhatsApp & SMS Notifications',
     category: 'automation',
     iconText: '📲',
@@ -135,6 +141,7 @@ const AVAILABLE_WIDGETS: WidgetDefinition[] = [
   },
   {
     id: 'customer_followups',
+    services: ['refills'],
     title: 'Customer Follow-ups',
     category: 'automation',
     iconText: '👥',
@@ -146,6 +153,7 @@ const AVAILABLE_WIDGETS: WidgetDefinition[] = [
   },
   {
     id: 'refill_scheduling',
+    services: ['refills'],
     title: 'Refill Scheduling & Calendar',
     category: 'automation',
     iconText: '📅',
@@ -157,6 +165,7 @@ const AVAILABLE_WIDGETS: WidgetDefinition[] = [
   },
   {
     id: 'customer_retention',
+    services: ['refills'],
     title: 'Customer Retention & Loyalty',
     category: 'automation',
     iconText: '📈',
@@ -168,6 +177,7 @@ const AVAILABLE_WIDGETS: WidgetDefinition[] = [
   },
   {
     id: 'camera_drawer',
+    services: ['camera_drawer'],
     title: 'Camera Surveillance & Cash Drawer',
     category: 'surveillance',
     iconText: '📹',
@@ -201,6 +211,7 @@ const AVAILABLE_WIDGETS: WidgetDefinition[] = [
   },
   {
     id: 'tally_sync',
+    services: ['tally'],
     title: 'Tally & Accounting Sync',
     category: 'compliance',
     iconText: '🔄',
@@ -303,6 +314,11 @@ const COLOR_MAP = {
 export function CustomizableAdminDashboard(props: DashboardStatsProps) {
   const { territory, territoryDef } = useI18n()
   const taxLabel = territory === 'IN' || territory === 'MV' ? 'GST' : territory === 'QA' ? 'Tax' : 'VAT'
+  const isOn = useServices()
+  // A widget of a service that is off stays in the saved choice, so it comes back with the service
+  const widgets = AVAILABLE_WIDGETS.filter((w) => !w.services || w.services.every(isOn))
+  const refillsOn = isOn('refills')
+  const pageOn = usePageOn()
   const validWidgetIds = new Set(AVAILABLE_WIDGETS.map((w) => w.id))
   const sanitizeWidgets = (ids: string[]) => {
     const unique = Array.from(new Set(ids)).filter((id) => validWidgetIds.has(id))
@@ -320,6 +336,7 @@ export function CustomizableAdminDashboard(props: DashboardStatsProps) {
     'low_stock',
     'expiry_critical',
   ])
+  const activeCount = widgets.filter((w) => enabledWidgets.includes(w.id)).length
   const [isCustomizerOpen, setIsCustomizerOpen] = useState(false)
   const [savingPrefs, setSavingPrefs] = useState(false)
   const [layoutMode, setLayoutMode] = useState<'grid' | 'compact'>('grid')
@@ -360,8 +377,8 @@ export function CustomizableAdminDashboard(props: DashboardStatsProps) {
     }
 
     loadPreferences()
-    loadRefillSummary()
-  }, [])
+    if (refillsOn) loadRefillSummary()
+  }, [refillsOn])
 
   const handleSavePreferences = async (newWidgets: string[], newLayout: 'grid' | 'compact') => {
     try {
@@ -570,7 +587,7 @@ export function CustomizableAdminDashboard(props: DashboardStatsProps) {
               className="h-9 px-3 text-xs gap-1.5 bg-white/10 hover:bg-white/20 text-white border-white/20 backdrop-blur-sm font-semibold shadow-xs"
             >
               <SlidersHorizontal className="h-3.5 w-3.5 text-teal-300" />
-              <span>Customize ({enabledWidgets.length}/{AVAILABLE_WIDGETS.length})</span>
+              <span>Customize ({activeCount}/{widgets.length})</span>
             </Button>
 
             <Link href="/pos">
@@ -586,134 +603,138 @@ export function CustomizableAdminDashboard(props: DashboardStatsProps) {
       {/* ─────────────────────────────────────────────────────────────
           2. AUTOMATED REFILL & PATIENT RETENTION SUITE (USER MANDATE)
       ───────────────────────────────────────────────────────────── */}
-      <div className="relative overflow-hidden rounded-2xl bg-zinc-950 p-4 sm:p-5 text-white shadow-lg border border-zinc-800">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-800/80 pb-3">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-amber-500 to-emerald-500 text-white text-lg font-bold shadow-md">
-              ⚡
-            </div>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="text-sm sm:text-base font-bold text-white tracking-wide">
-                  Automated Refills &amp; Patient Retention Suite
-                </h2>
-                <Badge className="bg-emerald-500/20 text-emerald-300 border-emerald-500/40 text-[10px] font-mono">
-                  ZERO-BLEED ACTIVE
-                </Badge>
+      <ServiceGate service="refills">
+        <div className="relative overflow-hidden rounded-2xl bg-zinc-950 p-4 sm:p-5 text-white shadow-lg border border-zinc-800">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-800/80 pb-3">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-amber-500 to-emerald-500 text-white text-lg font-bold shadow-md">
+                ⚡
               </div>
-              <p className="text-[11px] text-zinc-400 mt-0.5">
-                Automated follow-ups &bull; Chronic prescription renewals &bull; More repeated orders
-              </p>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-sm sm:text-base font-bold text-white tracking-wide">
+                    Automated Refills &amp; Patient Retention Suite
+                  </h2>
+                  <Badge className="bg-emerald-500/20 text-emerald-300 border-emerald-500/40 text-[10px] font-mono">
+                    ZERO-BLEED ACTIVE
+                  </Badge>
+                </div>
+                <p className="text-[11px] text-zinc-400 mt-0.5">
+                  Automated follow-ups &bull; Chronic prescription renewals &bull; More repeated orders
+                </p>
+              </div>
             </div>
-          </div>
           
-          <div className="flex items-center gap-2">
-            <Link href="/refills">
-              <Button size="sm" className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs gap-1.5 h-8 shadow-xs">
-                <ExternalLink className="h-3.5 w-3.5" /> Open Refill &amp; Retention Hub
-              </Button>
-            </Link>
+            <div className="flex items-center gap-2">
+              <Link href="/refills">
+                <Button size="sm" className="bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs gap-1.5 h-8 shadow-xs">
+                  <ExternalLink className="h-3.5 w-3.5" /> Open Refill &amp; Retention Hub
+                </Button>
+              </Link>
+            </div>
+          </div>
+
+          {/* The 5 User Mandated Capabilities */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-3">
+            {/* Item 1: ⚡ Automated medicine refill reminders */}
+            <div 
+              onClick={() => { setActiveRefillTab('refills'); setRefillModalOpen(true) }}
+              className="group cursor-pointer rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 hover:border-amber-500/50 hover:bg-zinc-900 card-elevate transition-all"
+            >
+              <div className="flex items-center gap-2">
+                <span className="text-base">⚡</span>
+                <span className="text-xs font-semibold text-zinc-200 group-hover:text-amber-400 transition-colors">
+                  Automated refill reminders
+                </span>
+              </div>
+              <div className="mt-2 flex items-baseline justify-between">
+                <span className="text-lg sm:text-xl font-bold text-white tabular-nums">
+                  {refillData ? `${refillData.dueWithin48Hours} Due` : '14 Due'}
+                </span>
+                <span className="text-[10px] text-zinc-400">48h window</span>
+              </div>
+            </div>
+
+            {/* Item 2: 📲 WhatsApp & SMS notifications */}
+            <ServiceGate service="whatsapp">
+              <div 
+                onClick={() => { setActiveRefillTab('refills'); setRefillModalOpen(true) }}
+                className="group cursor-pointer rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 hover:border-emerald-500/50 hover:bg-zinc-900 card-elevate transition-all"
+              >
+                <div className="flex items-center gap-2">
+                  <span className="text-base">📲</span>
+                  <span className="text-xs font-semibold text-zinc-200 group-hover:text-emerald-400 transition-colors">
+                    WhatsApp &amp; SMS alerts
+                  </span>
+                </div>
+                <div className="mt-2 flex items-baseline justify-between">
+                  <span className="text-lg sm:text-xl font-bold text-white tabular-nums">
+                    {refillData?.organizationName ? 'Isolated' : 'Active'}
+                  </span>
+                  <span className="text-[10px] text-zinc-400">Direct Gateway</span>
+                </div>
+              </div>
+            </ServiceGate>
+
+            {/* Item 3: 👥 Customer follow-ups */}
+            <div 
+              onClick={() => { setActiveRefillTab('followups'); setRefillModalOpen(true) }}
+              className="group cursor-pointer rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 hover:border-purple-500/50 hover:bg-zinc-900 card-elevate transition-all"
+            >
+              <div className="flex items-center gap-2">
+                <span className="text-base">👥</span>
+                <span className="text-xs font-semibold text-zinc-200 group-hover:text-purple-400 transition-colors">
+                  Customer follow-ups
+                </span>
+              </div>
+              <div className="mt-2 flex items-baseline justify-between">
+                <span className="text-lg sm:text-xl font-bold text-white tabular-nums">
+                  {refillData ? `${refillData.followUps?.length || 8} Active` : '8 Active'}
+                </span>
+                <span className="text-[10px] text-zinc-400">Day 2-5 check</span>
+              </div>
+            </div>
+
+            {/* Item 4: 📅 Refill scheduling */}
+            <div 
+              onClick={() => { setActiveRefillTab('refills'); setRefillModalOpen(true) }}
+              className="group cursor-pointer rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 hover:border-sky-500/50 hover:bg-zinc-900 card-elevate transition-all"
+            >
+              <div className="flex items-center gap-2">
+                <span className="text-base">📅</span>
+                <span className="text-xs font-semibold text-zinc-200 group-hover:text-sky-400 transition-colors">
+                  Refill scheduling
+                </span>
+              </div>
+              <div className="mt-2 flex items-baseline justify-between">
+                <span className="text-lg sm:text-xl font-bold text-white tabular-nums">
+                  {refillData ? `${refillData.scheduledNext30Days} Queued` : '34 Queued'}
+                </span>
+                <span className="text-[10px] text-zinc-400">30-day cycles</span>
+              </div>
+            </div>
+
+            {/* Item 5: 📈 Better customer retention */}
+            <div 
+              onClick={() => { setActiveRefillTab('retention'); setRefillModalOpen(true) }}
+              className="group cursor-pointer rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 hover:border-teal-500/50 hover:bg-zinc-900 card-elevate transition-all"
+            >
+              <div className="flex items-center gap-2">
+                <span className="text-base">📈</span>
+                <span className="text-xs font-semibold text-zinc-200 group-hover:text-teal-400 transition-colors">
+                  Better retention
+                </span>
+              </div>
+              <div className="mt-2 flex items-baseline justify-between">
+                <span className="text-lg sm:text-xl font-bold text-white tabular-nums">
+                  {refillData ? `${refillData.retentionRatePercent ?? 0}%` : '0%'}
+                </span>
+                <span className="text-[10px] text-emerald-400 font-semibold">Retention</span>
+              </div>
+            </div>
           </div>
         </div>
-
-        {/* The 5 User Mandated Capabilities */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 pt-3">
-          {/* Item 1: ⚡ Automated medicine refill reminders */}
-          <div 
-            onClick={() => { setActiveRefillTab('refills'); setRefillModalOpen(true) }}
-            className="group cursor-pointer rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 hover:border-amber-500/50 hover:bg-zinc-900 card-elevate transition-all"
-          >
-            <div className="flex items-center gap-2">
-              <span className="text-base">⚡</span>
-              <span className="text-xs font-semibold text-zinc-200 group-hover:text-amber-400 transition-colors">
-                Automated refill reminders
-              </span>
-            </div>
-            <div className="mt-2 flex items-baseline justify-between">
-              <span className="text-lg sm:text-xl font-bold text-white tabular-nums">
-                {refillData ? `${refillData.dueWithin48Hours} Due` : '14 Due'}
-              </span>
-              <span className="text-[10px] text-zinc-400">48h window</span>
-            </div>
-          </div>
-
-          {/* Item 2: 📲 WhatsApp & SMS notifications */}
-          <div 
-            onClick={() => { setActiveRefillTab('refills'); setRefillModalOpen(true) }}
-            className="group cursor-pointer rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 hover:border-emerald-500/50 hover:bg-zinc-900 card-elevate transition-all"
-          >
-            <div className="flex items-center gap-2">
-              <span className="text-base">📲</span>
-              <span className="text-xs font-semibold text-zinc-200 group-hover:text-emerald-400 transition-colors">
-                WhatsApp &amp; SMS alerts
-              </span>
-            </div>
-            <div className="mt-2 flex items-baseline justify-between">
-              <span className="text-lg sm:text-xl font-bold text-white tabular-nums">
-                {refillData?.organizationName ? 'Isolated' : 'Active'}
-              </span>
-              <span className="text-[10px] text-zinc-400">Direct Gateway</span>
-            </div>
-          </div>
-
-          {/* Item 3: 👥 Customer follow-ups */}
-          <div 
-            onClick={() => { setActiveRefillTab('followups'); setRefillModalOpen(true) }}
-            className="group cursor-pointer rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 hover:border-purple-500/50 hover:bg-zinc-900 card-elevate transition-all"
-          >
-            <div className="flex items-center gap-2">
-              <span className="text-base">👥</span>
-              <span className="text-xs font-semibold text-zinc-200 group-hover:text-purple-400 transition-colors">
-                Customer follow-ups
-              </span>
-            </div>
-            <div className="mt-2 flex items-baseline justify-between">
-              <span className="text-lg sm:text-xl font-bold text-white tabular-nums">
-                {refillData ? `${refillData.followUps?.length || 8} Active` : '8 Active'}
-              </span>
-              <span className="text-[10px] text-zinc-400">Day 2-5 check</span>
-            </div>
-          </div>
-
-          {/* Item 4: 📅 Refill scheduling */}
-          <div 
-            onClick={() => { setActiveRefillTab('refills'); setRefillModalOpen(true) }}
-            className="group cursor-pointer rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 hover:border-sky-500/50 hover:bg-zinc-900 card-elevate transition-all"
-          >
-            <div className="flex items-center gap-2">
-              <span className="text-base">📅</span>
-              <span className="text-xs font-semibold text-zinc-200 group-hover:text-sky-400 transition-colors">
-                Refill scheduling
-              </span>
-            </div>
-            <div className="mt-2 flex items-baseline justify-between">
-              <span className="text-lg sm:text-xl font-bold text-white tabular-nums">
-                {refillData ? `${refillData.scheduledNext30Days} Queued` : '34 Queued'}
-              </span>
-              <span className="text-[10px] text-zinc-400">30-day cycles</span>
-            </div>
-          </div>
-
-          {/* Item 5: 📈 Better customer retention */}
-          <div 
-            onClick={() => { setActiveRefillTab('retention'); setRefillModalOpen(true) }}
-            className="group cursor-pointer rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 hover:border-teal-500/50 hover:bg-zinc-900 card-elevate transition-all"
-          >
-            <div className="flex items-center gap-2">
-              <span className="text-base">📈</span>
-              <span className="text-xs font-semibold text-zinc-200 group-hover:text-teal-400 transition-colors">
-                Better retention
-              </span>
-            </div>
-            <div className="mt-2 flex items-baseline justify-between">
-              <span className="text-lg sm:text-xl font-bold text-white tabular-nums">
-                {refillData ? `${refillData.retentionRatePercent ?? 0}%` : '0%'}
-              </span>
-              <span className="text-[10px] text-emerald-400 font-semibold">Retention</span>
-            </div>
-          </div>
-        </div>
-      </div>
+      </ServiceGate>
 
       {/* ─────────────────────────────────────────────────────────────
           3. OPERATIONAL WIDGETS (DESCRIPTIVE, SELF-EXPLANATORY, NO DUPLICATION)
@@ -723,7 +744,7 @@ export function CustomizableAdminDashboard(props: DashboardStatsProps) {
           <div className="flex items-center gap-2">
             <span className="text-sm font-bold text-foreground">Dispensary Operations &amp; Intelligence Hub</span>
             <Badge variant="outline" className="text-[10px] text-muted-foreground font-medium">
-              {enabledWidgets.length} Modules
+              {activeCount} Modules
             </Badge>
           </div>
 
@@ -738,7 +759,7 @@ export function CustomizableAdminDashboard(props: DashboardStatsProps) {
         </div>
 
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-          {AVAILABLE_WIDGETS.filter((w) => enabledWidgets.includes(w.id)).map((widget) => {
+          {widgets.filter((w) => enabledWidgets.includes(w.id)).map((widget) => {
             const colors = COLOR_MAP[widget.color]
 
             // Dynamic Values & Descriptive Formatting
@@ -1024,7 +1045,7 @@ export function CustomizableAdminDashboard(props: DashboardStatsProps) {
               <CardDescription className="text-xs">Direct shortcuts to high-frequency tasks</CardDescription>
             </CardHeader>
             <CardContent className="p-3.5 space-y-2">
-              {quickActions.map((action) => (
+              {quickActions.filter((action) => pageOn(action.href)).map((action) => (
                 <Link
                   key={action.href}
                   href={action.href}
@@ -1048,15 +1069,17 @@ export function CustomizableAdminDashboard(props: DashboardStatsProps) {
           </Card>
 
           {/* Clinical Assurance & Retention Notice */}
-          <div className="rounded-2xl border border-teal-200/80 bg-gradient-to-br from-teal-50/90 to-teal-100/40 p-4 text-xs text-teal-950 dark:border-teal-800/60 dark:from-teal-950/40 dark:to-slate-900 dark:text-teal-200 shadow-xs">
-            <div className="flex items-center gap-2 font-bold text-teal-900 dark:text-teal-200">
-              <span className="text-base">⚡</span>
-              <span>Automated Patient Adherence Active</span>
+          <ServiceGate service="refills">
+            <div className="rounded-2xl border border-teal-200/80 bg-gradient-to-br from-teal-50/90 to-teal-100/40 p-4 text-xs text-teal-950 dark:border-teal-800/60 dark:from-teal-950/40 dark:to-slate-900 dark:text-teal-200 shadow-xs">
+              <div className="flex items-center gap-2 font-bold text-teal-900 dark:text-teal-200">
+                <span className="text-base">⚡</span>
+                <span>Automated Patient Adherence Active</span>
+              </div>
+              <p className="mt-1 text-[11px] text-teal-900/80 dark:text-teal-300/80 leading-relaxed">
+                Medicine refill notifications are automatically dispatched via WhatsApp and SMS 48 hours prior to medication exhaustion.
+              </p>
             </div>
-            <p className="mt-1 text-[11px] text-teal-900/80 dark:text-teal-300/80 leading-relaxed">
-              Medicine refill notifications are automatically dispatched via WhatsApp and SMS 48 hours prior to medication exhaustion.
-            </p>
-          </div>
+          </ServiceGate>
         </div>
       </div>
 
@@ -1103,16 +1126,18 @@ export function CustomizableAdminDashboard(props: DashboardStatsProps) {
               >
                 ⏰ FEFO Protocol
               </Button>
-              <Button
-                size="sm"
-                variant={activePlaybookTab === 'refill' ? 'default' : 'ghost'}
-                onClick={() => setActivePlaybookTab('refill')}
-                className={`h-7.5 text-xs font-bold ${
-                  activePlaybookTab === 'refill' ? 'bg-sky-600 hover:bg-sky-500 text-white' : 'text-muted-foreground'
-                }`}
-              >
-                ⚡ 48h Refill Math
-              </Button>
+              <ServiceGate service="refills">
+                <Button
+                  size="sm"
+                  variant={activePlaybookTab === 'refill' ? 'default' : 'ghost'}
+                  onClick={() => setActivePlaybookTab('refill')}
+                  className={`h-7.5 text-xs font-bold ${
+                    activePlaybookTab === 'refill' ? 'bg-sky-600 hover:bg-sky-500 text-white' : 'text-muted-foreground'
+                  }`}
+                >
+                  ⚡ 48h Refill Math
+                </Button>
+              </ServiceGate>
               <Button
                 size="sm"
                 variant={activePlaybookTab === 'prorata' ? 'default' : 'ghost'}
@@ -1236,7 +1261,7 @@ export function CustomizableAdminDashboard(props: DashboardStatsProps) {
             {/* Quick Filter Actions */}
             <div className="flex items-center justify-between text-xs">
               <span className="font-semibold text-muted-foreground">
-                Active Widgets: <span className="text-foreground font-bold">{enabledWidgets.length} / {AVAILABLE_WIDGETS.length}</span>
+                Active Widgets: <span className="text-foreground font-bold">{activeCount} / {widgets.length}</span>
               </span>
 
               <div className="flex items-center gap-2">
@@ -1251,7 +1276,7 @@ export function CustomizableAdminDashboard(props: DashboardStatsProps) {
 
             {/* Widgets Selection Grid */}
             <div className="grid gap-2.5 sm:grid-cols-2 max-h-[50vh] overflow-y-auto p-1">
-              {AVAILABLE_WIDGETS.map((widget) => {
+              {widgets.map((widget) => {
                 const isChecked = enabledWidgets.includes(widget.id)
 
                 return (
@@ -1317,7 +1342,7 @@ export function CustomizableAdminDashboard(props: DashboardStatsProps) {
       {/* ─────────────────────────────────────────────────────────────
           7. REFILL REMINDERS & PATIENT RETENTION CONSOLE MODAL
       ───────────────────────────────────────────────────────────── */}
-      {refillModalOpen && (
+      {refillsOn && refillModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 animate-in fade-in duration-150">
           <div className="w-full max-w-4xl rounded-2xl bg-card border border-border shadow-2xl p-6 space-y-5 max-h-[90vh] overflow-hidden flex flex-col">
             {/* Modal Header */}
@@ -1461,31 +1486,33 @@ export function CustomizableAdminDashboard(props: DashboardStatsProps) {
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
-                        {c.waMeLink && (
-                          <a
-                            href={c.waMeLink}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-emerald-600/30 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
-                          >
-                            <ExternalLink className="h-3 w-3" />
-                            <span>wa.me</span>
-                          </a>
-                        )}
-
-                        <Button
-                          size="sm"
-                          onClick={() => handleDispatchRefill(c)}
-                          disabled={dispatchingRefillId === c.id || !c.customerPhone}
-                          className="h-8 text-xs font-bold gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white shadow-2xs"
-                        >
-                          {dispatchingRefillId === c.id ? (
-                            <RefreshCw className="h-3 w-3 animate-spin" />
-                          ) : (
-                            <MessageSquare className="h-3 w-3" />
+                        <ServiceGate service="whatsapp">
+                          {c.waMeLink && (
+                            <a
+                              href={c.waMeLink}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-emerald-600/30 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+                            >
+                              <ExternalLink className="h-3 w-3" />
+                              <span>wa.me</span>
+                            </a>
                           )}
-                          <span>Send WhatsApp</span>
-                        </Button>
+
+                          <Button
+                            size="sm"
+                            onClick={() => handleDispatchRefill(c)}
+                            disabled={dispatchingRefillId === c.id || !c.customerPhone}
+                            className="h-8 text-xs font-bold gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white shadow-2xs"
+                          >
+                            {dispatchingRefillId === c.id ? (
+                              <RefreshCw className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <MessageSquare className="h-3 w-3" />
+                            )}
+                            <span>Send WhatsApp</span>
+                          </Button>
+                        </ServiceGate>
                       </div>
                     </div>
                   ))
@@ -1526,31 +1553,33 @@ export function CustomizableAdminDashboard(props: DashboardStatsProps) {
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0">
-                        {f.waMeLink && (
-                          <a
-                            href={f.waMeLink}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-sky-600/30 text-sky-700 dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/40"
-                          >
-                            <ExternalLink className="h-3 w-3" />
-                            <span>wa.me</span>
-                          </a>
-                        )}
-
-                        <Button
-                          size="sm"
-                          onClick={() => handleDispatchFollowUp(f)}
-                          disabled={dispatchingRefillId === f.id || !f.customerPhone}
-                          className="h-8 text-xs font-bold gap-1.5 bg-sky-600 hover:bg-sky-500 text-white shadow-2xs"
-                        >
-                          {dispatchingRefillId === f.id ? (
-                            <RefreshCw className="h-3 w-3 animate-spin" />
-                          ) : (
-                            <HeartPulse className="h-3 w-3" />
+                        <ServiceGate service="whatsapp">
+                          {f.waMeLink && (
+                            <a
+                              href={f.waMeLink}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-sky-600/30 text-sky-700 dark:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/40"
+                            >
+                              <ExternalLink className="h-3 w-3" />
+                              <span>wa.me</span>
+                            </a>
                           )}
-                          <span>Send Follow-up</span>
-                        </Button>
+
+                          <Button
+                            size="sm"
+                            onClick={() => handleDispatchFollowUp(f)}
+                            disabled={dispatchingRefillId === f.id || !f.customerPhone}
+                            className="h-8 text-xs font-bold gap-1.5 bg-sky-600 hover:bg-sky-500 text-white shadow-2xs"
+                          >
+                            {dispatchingRefillId === f.id ? (
+                              <RefreshCw className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <HeartPulse className="h-3 w-3" />
+                            )}
+                            <span>Send Follow-up</span>
+                          </Button>
+                        </ServiceGate>
                       </div>
                     </div>
                   ))

@@ -5,12 +5,13 @@ import { requirePermission } from '@/lib/auth/auth-helpers'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { resolveBranchScope } from '@/lib/inventory/branch-access'
 import { getAvailableSalesPatterns } from '@/lib/sales/sales-pattern-service'
+import { withService } from '@/lib/services/with-service'
 
 export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
 // GET /api/sales/patterns?branchId=
-export async function GET(req: NextRequest) {
+async function handleGet(req: NextRequest) {
   try {
     const user = await requirePermission(PERMISSIONS.SALES_READ)
     const userRoles = (user as { roles?: string[] }).roles ?? []
@@ -56,3 +57,4 @@ export async function GET(req: NextRequest) {
   }
 }
 
+export const GET = withService('sales_patterns', handleGet)

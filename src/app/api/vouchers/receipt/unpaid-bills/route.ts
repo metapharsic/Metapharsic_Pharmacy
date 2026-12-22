@@ -4,10 +4,11 @@ import { NextResponse } from 'next/server'
 import { requirePermission } from '@/lib/auth/auth-helpers'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import prisma from '@/lib/db/prisma'
+import { withService } from '@/lib/services/with-service'
 import { getCustomerBalanceSummary, getUnpaidInvoicesForCustomer } from '@/lib/vouchers/voucher-service'
 
 // GET /api/vouchers/receipt/unpaid-bills?customerId=...
-export async function GET(req: NextRequest) {
+async function handleGet(req: NextRequest) {
   try {
     const user = await requirePermission(PERMISSIONS.FINANCE_READ)
     const customerId = req.nextUrl.searchParams.get('customerId')
@@ -58,3 +59,5 @@ export async function GET(req: NextRequest) {
     )
   }
 }
+
+export const GET = withService('receipt_vouchers', handleGet)

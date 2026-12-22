@@ -2,10 +2,11 @@ import type { NextRequest } from 'next/server'
 import { NextResponse } from 'next/server'
 
 import { getSession } from '@/lib/auth/auth-helpers'
+import { withService } from '@/lib/services/with-service'
 import { generateTallyExport, getBatchWiseStockSummary } from '@/lib/tally/tally-service'
 import type { TallyExportFormat, TallyExportType } from '@/lib/tally/tally-types'
 
-export async function GET(req: NextRequest) {
+async function handleGet(req: NextRequest) {
   try {
     const session = await getSession()
     if (!session?.user) {
@@ -67,3 +68,5 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ success: false, error: message }, { status: 500 })
   }
 }
+
+export const GET = withService('tally', handleGet)

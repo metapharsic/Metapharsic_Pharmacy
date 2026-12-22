@@ -6,11 +6,12 @@ import { requireOrgId } from '@/lib/auth/require-org-id'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { listEInvoiceSetup, saveIrpSettings, setEInvoiceEnabled, type IrpSettingsInput } from '@/lib/einvoice/einvoice-admin'
 import { einvoiceFail } from '@/lib/einvoice/http'
+import { withService } from '@/lib/services/with-service'
 
 export const dynamic = 'force-dynamic'
 
 // GET /api/einvoice/config — legal entities with their e-invoicing setup + document counts
-export async function GET() {
+async function handleGet() {
   try {
     const user = await requirePermission(PERMISSIONS.ORGANIZATION_READ)
     return NextResponse.json({ success: true, data: await listEInvoiceSetup(requireOrgId(user)) })
@@ -20,7 +21,7 @@ export async function GET() {
 }
 
 // POST /api/einvoice/config — { action: 'irp', ...IrpSettingsInput } | { action: 'enable', legalEntityId, enabled }
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   try {
     const user = await requirePermission(PERMISSIONS.ORGANIZATION_UPDATE)
     const orgId = requireOrgId(user)
@@ -39,3 +40,6 @@ export async function POST(req: NextRequest) {
     return einvoiceFail(err)
   }
 }
+
+export const GET = withService('einvoice', handleGet)
+export const POST = withService('einvoice', handlePost)

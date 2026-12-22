@@ -8,6 +8,7 @@ import { PERMISSIONS } from '@/lib/constants/permissions'
 import prisma from '@/lib/db/prisma'
 import { setTenantDbContext } from '@/lib/db/tenant-db-context'
 import { round2 } from '@/lib/sales/pricing'
+import { withService } from '@/lib/services/with-service'
 import { rebuildSaleTaxLines } from '@/lib/tax/tax-rule-service'
 import { queueSaleEInvoice } from '@/lib/einvoice/einvoice-service'
 
@@ -34,7 +35,7 @@ const scanDispenseSchema = z.object({
   notes: z.string().optional(),
 })
 
-export async function POST(req: NextRequest) {
+async function handlePost(req: NextRequest) {
   try {
     const user = await requirePermission(PERMISSIONS.SALES_CREATE)
     const body: unknown = await req.json()
@@ -343,3 +344,5 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: false, error: { message } }, { status })
   }
 }
+
+export const POST = withService('camera_billing', handlePost)

@@ -3,10 +3,11 @@ import { NextResponse } from 'next/server'
 
 import { requirePermission } from '@/lib/auth/auth-helpers'
 import { PERMISSIONS } from '@/lib/constants/permissions'
+import { withService } from '@/lib/services/with-service'
 import { getEligibleReceiptLedgers } from '@/lib/vouchers/voucher-service'
 
 // GET /api/vouchers/receipt/ledgers
-export async function GET(req: NextRequest) {
+async function handleGet(req: NextRequest) {
   try {
     const user = await requirePermission(PERMISSIONS.FINANCE_READ)
     const branchId = req.nextUrl.searchParams.get('branchId') || undefined
@@ -31,3 +32,5 @@ export async function GET(req: NextRequest) {
     )
   }
 }
+
+export const GET = withService('receipt_vouchers', handleGet)
