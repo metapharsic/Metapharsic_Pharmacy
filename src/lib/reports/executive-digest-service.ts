@@ -439,7 +439,7 @@ _PharmaCare Executive Intelligence Platform_${noteSuffix}`
       ownerPhone = branch.organization.phone
     }
     if (!ownerPhone) {
-      ownerPhone = process.env.WHATSAPP_OWNER_PHONE || '+919876543210'
+      ownerPhone = process.env.WHATSAPP_OWNER_PHONE || ''
     }
 
     const waMeLink = generateWaMeLink(ownerPhone, formattedWhatsAppText)
@@ -523,6 +523,9 @@ _PharmaCare Executive Intelligence Platform_${noteSuffix}`
     const { period = 'daily', branchId, recipientPhone, date, organizationId } = options
     const digest = await this.generateExecutiveDigest(period, branchId, date, organizationId)
     const phoneToUse = recipientPhone || digest.ownerPhone
+    if (!phoneToUse) {
+      throw new Error('No owner WhatsApp number is set for this shop. Add it in Settings first.')
+    }
 
     const sendResult = await WhatsAppService.sendMessage({
       toPhone: phoneToUse,

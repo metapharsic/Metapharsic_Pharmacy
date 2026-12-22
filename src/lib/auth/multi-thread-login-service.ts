@@ -12,6 +12,7 @@
 import prisma from '@/lib/db/prisma'
 import bcrypt from 'bcryptjs'
 import { getPlatformIAMPolicy, evaluateGeopoliticalIAMGate } from '@/lib/platform/iam-service'
+import { lockoutMessage, recordFailedPassword } from '@/lib/auth/login-lockout'
 import { verifyTotp } from '@/lib/auth/totp-service'
 
 export interface LoginThreadStatus {
@@ -192,7 +193,7 @@ export async function executeMultiThreadLogin(credentials: {
       threads[0].status = 'ERROR'
       threads[0].durationMs = Math.round(performance.now() - tStart)
       threads[0].details = `Account locked until ${user.lockedUntil.toLocaleTimeString()}`
-      throw new Error('Account temporarily locked due to failed attempts')
+      throw new Error(lockoutMessage(user) ?? 'Account temporarily locked due to failed attempts')
     }
 
     if (!user.password) {
@@ -209,7 +210,7 @@ export async function executeMultiThreadLogin(credentials: {
     if (!isValid) {
       threads[0].status = 'ERROR'
       threads[0].details = 'Password hash comparison failed'
-      throw new Error('Invalid email or password')
+      throw new Error(await recordFailedPassword(user))
     }
 
     // ── MFA VERIFICATION ──
@@ -362,6 +363,7 @@ export async function executeMultiThreadLogin(credentials: {
           where: { id: user.id },
           data: {
             failedLoginCount: 0,
+            lockedUntil: null,
             lastLoginAt: new Date(),
           },
         })

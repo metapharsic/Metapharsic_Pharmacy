@@ -8,6 +8,8 @@ import {
   provisionSovereignTenant,
   getTerritoryGeoZoneName,
 } from '@/lib/cloud/sovereign-tenant-provisioner'
+import { ensureTenantSaasRecords } from '@/lib/onboarding/tenant-saas-records'
+import { toSaasPlanCode } from '@/lib/organization/org-service'
 import { TerritoryCode, TERRITORIES } from '@/lib/territory/territory-config'
 
 // System roles mapping for auto-provisioning
@@ -45,15 +47,10 @@ export async function GET() {
       orderBy: { createdAt: 'desc' },
     })
 
-    // 2. Fetch all governance settings and SuperAdmin credential vault entries
-    const [governanceSettings, credentialSettings] = await Promise.all([
-      prisma.systemSetting.findMany({
-        where: { category: 'USER_GOVERNANCE' },
-      }),
-      prisma.systemSetting.findMany({
-        where: { category: 'SUPERADMIN_CREDENTIAL_VAULT' },
-      }),
-    ])
+    // 2. Fetch all governance settings
+    const governanceSettings = await prisma.systemSetting.findMany({
+      where: { category: 'USER_GOVERNANCE' },
+    })
 
     const governanceMap = new Map<string, any>()
     for (const setting of governanceSettings) {
@@ -62,11 +59,6 @@ export async function GET() {
       } catch {
         // ignore parse error
       }
-    }
-
-    const credentialMap = new Map<string, string>()
-    for (const cred of credentialSettings) {
-      credentialMap.set(cred.key, cred.value)
     }
 
     const now = new Date()
@@ -111,8 +103,6 @@ export async function GET() {
         ? ['SA', 'OM', 'BH', 'QA', 'MV', 'IN']
         : [inferredTerr]
 
-      const assignedPassword = credentialMap.get(u.id) || 'Stored securely in database'
-
       return {
         id: u.id,
         name: u.name,
@@ -136,7 +126,6 @@ export async function GET() {
         territories: gov?.territories || defaultTerritories,
         assignedPrivateNode: gov?.assignedPrivateNode || 'IN',
         ipRestrictionEnabled: Boolean(gov?.ipRestrictionEnabled),
-        assignedPassword, // Visible ONLY to SuperAdmin
       }
     })
 
@@ -291,6 +280,14 @@ export async function POST(req: Request) {
           skipDuplicates: true,
         })
 
+        // Legal entity in the shop's country + subscription; without it the shop is taxed as India
+        await ensureTenantSaasRecords({
+          organizationId: newOrg.id,
+          countryCode: terrCode,
+          legalName: newOrg.name,
+          planCode: toSaasPlanCode('GROWTH'),
+        })
+
         targetOrgId = newOrg.id
         targetBranchId = newBranch.id
       } else {
@@ -361,27 +358,6 @@ export async function POST(req: Request) {
           organization: true,
           branch: true,
           userRoles: { include: { role: true } },
-        },
-      })
-
-      // Store raw initial password in SuperAdmin Credential Vault
-      await prisma.systemSetting.upsert({
-        where: {
-          category_key: {
-            category: 'SUPERADMIN_CREDENTIAL_VAULT',
-            key: newUser.id,
-          },
-        },
-        create: {
-          category: 'SUPERADMIN_CREDENTIAL_VAULT',
-          key: newUser.id,
-          value: rawPassword,
-          dataType: 'string',
-          label: `Initial Password for ${newUser.email}`,
-        },
-        update: {
-          value: rawPassword,
-          updatedAt: new Date(),
         },
       })
 
@@ -603,7 +579,7 @@ export async function POST(req: Request) {
         updateData.isSuperAdmin = isSuperAdmin
       }
 
-      // Optional inline password update + Credential Vault sync
+      // Optional inline password update
       if (typeof newPassword === 'string' && newPassword.trim().length > 0) {
         if (newPassword.trim().length < 6) {
           return NextResponse.json({ error: 'Password must be at least 6 characters' }, { status: 400 })
@@ -613,27 +589,6 @@ export async function POST(req: Request) {
         updateData.failedLoginCount = 0
         updateData.lockedUntil = null
         updateData.isActive = typeof isActive === 'boolean' ? isActive : true
-
-        await prisma.systemSetting.upsert({
-          where: {
-            category_key: {
-              category: 'SUPERADMIN_CREDENTIAL_VAULT',
-              key: userId,
-            },
-          },
-          create: {
-            category: 'SUPERADMIN_CREDENTIAL_VAULT',
-            key: userId,
-            value: rawPwd,
-            dataType: 'string',
-            label: `Assigned Password for ${updateData.email || targetUser.email}`,
-          },
-          update: {
-            value: rawPwd,
-            label: `Assigned Password for ${updateData.email || targetUser.email}`,
-            updatedAt: new Date(),
-          },
-        })
       }
 
       const updatedUser = await prisma.user.update({
@@ -850,16 +805,6 @@ export async function POST(req: Request) {
         },
       })
 
-      const vaultEntry = await prisma.systemSetting.findUnique({
-        where: {
-          category_key: {
-            category: 'SUPERADMIN_CREDENTIAL_VAULT',
-            key: userId,
-          },
-        },
-      })
-      const activePassword = vaultEntry?.value || 'Password stored securely in database'
-
       await prisma.auditLog.create({
         data: {
           userId: adminUser.id,
@@ -873,7 +818,6 @@ export async function POST(req: Request) {
       return NextResponse.json({
         success: true,
         message: `Account for ${targetUser.email} has been unlocked successfully with the same password preserved.`,
-        activePassword,
       })
     }
 
@@ -982,27 +926,6 @@ export async function POST(req: Request) {
         },
       })
 
-      // Store in SuperAdmin Credential Vault
-      await prisma.systemSetting.upsert({
-        where: {
-          category_key: {
-            category: 'SUPERADMIN_CREDENTIAL_VAULT',
-            key: userId,
-          },
-        },
-        create: {
-          category: 'SUPERADMIN_CREDENTIAL_VAULT',
-          key: userId,
-          value: cleanPwd,
-          dataType: 'string',
-          label: `Assigned Password for ${targetUser.email}`,
-        },
-        update: {
-          value: cleanPwd,
-          updatedAt: new Date(),
-        },
-      })
-
       await prisma.auditLog.create({
         data: {
           userId: adminUser.id,
@@ -1015,7 +938,7 @@ export async function POST(req: Request) {
 
       return NextResponse.json({
         success: true,
-        message: `Password for ${targetUser.email} reset successfully to: ${cleanPwd}`,
+        message: `Password for ${targetUser.email} reset successfully.`,
       })
     }
 
@@ -1061,7 +984,7 @@ export async function POST(req: Request) {
         await tx.session.deleteMany({ where: { userId } }).catch(() => {})
         await tx.systemSetting.deleteMany({
           where: {
-            category: { in: ['USER_GOVERNANCE', 'SUPERADMIN_CREDENTIAL_VAULT'] },
+            category: { in: ['USER_GOVERNANCE', 'SUPERADMIN_CREDENTIAL_VAULT', 'CREDENTIAL_VAULT'] },
             key: userId,
           },
         })

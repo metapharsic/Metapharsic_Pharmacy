@@ -7,6 +7,7 @@ import GoogleProvider from 'next-auth/providers/google'
 
 import prisma from '@/lib/db/prisma'
 import { getPlatformIAMPolicy } from '@/lib/platform/iam-service'
+import { lockoutMessage, recordFailedPassword } from '@/lib/auth/login-lockout'
 import { verifyTotp } from '@/lib/auth/totp-service'
 import { consumeSsoTicket, passwordLoginBlocked } from '@/lib/auth/enterprise-sso-service'
 
@@ -228,59 +229,15 @@ export function buildAuthOptions(
           }
         }
 
+        // Checked before the password, so a locked account does not reveal a right guess.
+        // Applies to super admins too; they can still sign in with an email code.
+        const locked = lockoutMessage(user)
+        if (locked) throw new Error(locked)
+
         const isValidPassword = await bcrypt.compare(credentials.password, user.password)
 
         if (!isValidPassword) {
-          // Increment failed login count according to IAM policy
-          const nextCount = (user.failedLoginCount || 0) + 1
-          const shouldLock = nextCount >= iamPolicy.maxFailedAttempts
-          const lockTime = shouldLock
-            ? new Date(Date.now() + iamPolicy.lockoutDurationMinutes * 60 * 1000)
-            : undefined
-
-          await prisma.user.update({
-            where: { id: user.id },
-            data: {
-              failedLoginCount: { increment: 1 },
-              lockedUntil: lockTime,
-            },
-          })
-
-          if (shouldLock) {
-            try {
-              await prisma.auditLog.create({
-                data: {
-                  action: 'ACCOUNT_LOCKED',
-                  entity: 'User',
-                  entityId: user.id,
-                  userId: user.id,
-                  newData: { reason: `Exceeded ${iamPolicy.maxFailedAttempts} failed login attempts.` },
-                },
-              })
-            } catch {}
-            throw new Error(`Account locked for ${iamPolicy.lockoutDurationMinutes} minutes due to excessive failed attempts.`)
-          }
-
-          // Phase 5 security centre: record every failed password attempt (no password data stored)
-          try {
-            await prisma.auditLog.create({
-              data: {
-                action: 'LOGIN_FAILED',
-                entity: 'User',
-                entityId: user.id,
-                userId: user.id,
-                newData: { attempt: nextCount },
-              },
-            })
-          } catch {}
-
-          throw new Error('Invalid email or password')
-        }
-
-        // Check account lockout ONLY if not super admin
-        if (user.lockedUntil && user.lockedUntil > new Date() && !user.isSuperAdmin) {
-          const remMinutes = Math.max(1, Math.ceil((user.lockedUntil.getTime() - Date.now()) / (60 * 1000)))
-          throw new Error(`Account temporarily locked by IAM security rules. Try again in ${remMinutes} minute(s).`)
+          throw new Error(await recordFailedPassword(user))
         }
 
         // Two-factor authentication, enforced here as well as in /api/login-threads: this

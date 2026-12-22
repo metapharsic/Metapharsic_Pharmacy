@@ -6,6 +6,7 @@
  * from the console had no legal entity (tax engine fell back to India) until the next sync.
  */
 import prisma from '@/lib/db/prisma'
+import { organizationCountryCode } from '@/lib/territory/country-code'
 
 export interface TenantSaasInput {
   organizationId: string
@@ -30,6 +31,38 @@ export interface TenantSaasResult {
 }
 
 const clean = (v?: string | null) => (v && v.trim() ? v.trim() : null)
+
+/**
+ * Legal entity of an organization in its own country, created if missing. Existing rows are
+ * never changed. Null when the country is unknown or not set up on the platform.
+ */
+export async function ensureHomeLegalEntity(organizationId: string): Promise<string | null> {
+  const org = await prisma.organization.findUnique({
+    where: { id: organizationId },
+    include: { legalEntities: { where: { isActive: true }, orderBy: { createdAt: 'asc' } } },
+  })
+  if (!org) return null
+  const code = organizationCountryCode(org)
+  const home = org.legalEntities.find((e) => e.countryCode === code)
+  if (home) return home.id
+  const country = code ? await prisma.country.findUnique({ where: { code } }) : null
+  if (!country) return null
+  const created = await prisma.legalEntity.create({
+    data: {
+      organizationId,
+      countryCode: country.code,
+      legalName: org.legalName || org.name,
+      taxId: org.gstin,
+      businessRegNo: org.pan,
+      licenceNo: org.dlNumber,
+      stateCode: country.code === 'IN' && org.gstin ? org.gstin.slice(0, 2) : null,
+      currency: country.currency,
+      financialYearStart: org.financialYearStart,
+      address: org.address,
+    },
+  })
+  return created.id
+}
 
 export async function ensureTenantSaasRecords(input: TenantSaasInput): Promise<TenantSaasResult> {
   const warnings: string[] = []

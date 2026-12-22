@@ -1,23 +1,11 @@
 import { NextResponse } from 'next/server'
-import { requireAuth } from '@/lib/auth/auth-helpers'
+import { requireSuperAdmin } from '@/lib/auth/auth-helpers'
 import { provisionAllAdmins } from '@/lib/provisioning/bulk-admin-provisioner'
 
 export async function POST() {
   try {
-    const user = await requireAuth()
-    if (!user) {
-      return NextResponse.json({ error: 'Unauthorized: Authentication required' }, { status: 401 })
-    }
-
-    const isSuperAdmin = Boolean(user.isSuperAdmin)
-    const roles: string[] = user.roles || []
-
-    if (!isSuperAdmin && !roles.includes('super_admin') && !roles.includes('owner')) {
-      return NextResponse.json(
-        { error: 'Forbidden: SuperAdmin or Owner credentials required to provision all entities' },
-        { status: 403 }
-      )
-    }
+    // Touches every shop on the platform, so a shop owner must never reach it
+    await requireSuperAdmin()
 
     const report = await provisionAllAdmins()
 
@@ -27,10 +15,9 @@ export async function POST() {
       report,
     })
   } catch (error: any) {
-    console.error('Bulk provisioning error:', error)
-    return NextResponse.json(
-      { error: error?.message || 'Bulk provisioning failed' },
-      { status: 500 }
-    )
+    const message = error?.message || 'Bulk provisioning failed'
+    const status = message === 'Unauthorized' ? 401 : message.startsWith('Forbidden') ? 403 : 500
+    if (status === 500) console.error('Bulk provisioning error:', error)
+    return NextResponse.json({ error: message }, { status })
   }
 }

@@ -16,9 +16,9 @@ import QRCode from 'qrcode'
 
 import { sendEmail } from '@/lib/auth/email-service'
 import { passwordLoginBlocked } from '@/lib/auth/enterprise-sso-service'
+import { recordFailedPassword } from '@/lib/auth/login-lockout'
 import { base32Encode, getTotpUri, verifyTotp } from '@/lib/auth/totp-service'
 import prisma from '@/lib/db/prisma'
-import { getPlatformIAMPolicy } from '@/lib/platform/iam-service'
 
 const CATEGORY = 'MFA_ENROLL'
 const TTL_MS = 10 * 60 * 1000
@@ -74,16 +74,7 @@ async function checkPassword(identifier: string, password: string) {
     throw new MfaEnrollError('Account temporarily locked due to failed attempts', 423)
   }
   if (!(await bcrypt.compare(password, user.password))) {
-    const policy = await getPlatformIAMPolicy()
-    const lock = (user.failedLoginCount || 0) + 1 >= policy.maxFailedAttempts
-    await prisma.user.update({
-      where: { id: user.id },
-      data: {
-        failedLoginCount: { increment: 1 },
-        ...(lock ? { lockedUntil: new Date(Date.now() + policy.lockoutDurationMinutes * 60 * 1000) } : {}),
-      },
-    })
-    throw new MfaEnrollError('Invalid email or password', 401)
+    throw new MfaEnrollError(await recordFailedPassword(user), 401)
   }
   if (!user.isActive) throw new MfaEnrollError('Your account has been deactivated', 403)
   const org = user.organization || user.branch?.organization || null

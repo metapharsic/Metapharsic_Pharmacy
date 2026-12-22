@@ -195,27 +195,6 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
         userUpdate.lockedUntil = null
         userUpdate.failedLoginCount = 0
 
-        // Store in SuperAdmin Credential Vault for instant reference & retrieval
-        await prisma.systemSetting.upsert({
-          where: {
-            category_key: {
-              category: 'SUPERADMIN_CREDENTIAL_VAULT',
-              key: targetUser.id,
-            },
-          },
-          create: {
-            category: 'SUPERADMIN_CREDENTIAL_VAULT',
-            key: targetUser.id,
-            value: rawPassword,
-            dataType: 'string',
-            label: `Reset Password for ${targetUser.email}`,
-          },
-          update: {
-            value: rawPassword,
-            updatedAt: new Date(),
-          },
-        })
-
         // Audit log password reset
         await prisma.auditLog.create({
           data: {
@@ -231,7 +210,7 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
           },
         })
 
-        passwordResetMessage = ` Password for ${targetUser.email} has been reset to "${rawPassword}".`
+        passwordResetMessage = ` Password for ${targetUser.email} has been reset.`
       }
 
       if (Object.keys(userUpdate).length > 0) {

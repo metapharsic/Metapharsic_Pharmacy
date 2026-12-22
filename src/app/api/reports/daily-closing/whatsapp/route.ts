@@ -175,7 +175,13 @@ export async function POST(req: NextRequest) {
         }
       }
       if (!targetPhone) {
-        targetPhone = process.env.WHATSAPP_OWNER_PHONE || '+919876543210'
+        targetPhone = process.env.WHATSAPP_OWNER_PHONE
+      }
+      if (!targetPhone) {
+        return NextResponse.json(
+          { success: false, error: 'No WhatsApp number given, and no owner number is set for this shop.' },
+          { status: 400 }
+        )
       }
 
       const sendResult = await WhatsAppService.sendMessage({

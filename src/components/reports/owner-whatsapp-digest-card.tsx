@@ -80,7 +80,11 @@ export function OwnerWhatsAppDigestCard() {
   }, [fetchDigest])
 
   const handleSendNow = async () => {
-    const targetPhone = phone.trim() || digest?.ownerPhone || '+919876543210'
+    const targetPhone = phone.trim() || digest?.ownerPhone
+    if (!targetPhone) {
+      toast.error('Enter a WhatsApp number first.')
+      return
+    }
     setSending(true)
     try {
       const res = await fetch('/api/reports/daily-closing/whatsapp', {

@@ -3,7 +3,7 @@
  *
  * Flow: DRAFT → SUBMITTED → UNDER_REVIEW → APPROVED → PROVISIONING → ACTIVE
  * (ACTION_REQUIRED loops back to SUBMITTED; SUSPENDED / CLOSED at any later point).
- * PROVISION creates the tenant (org, main branch, admin + starter staff, legal entity,
+ * PROVISION creates the tenant (org, main branch, admin, legal entity,
  * Pharmacy subscription on TRIAL). ACTIVATE needs owner acceptance and flips the
  * subscription to ACTIVE.
  */

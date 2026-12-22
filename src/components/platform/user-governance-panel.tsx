@@ -26,7 +26,6 @@ import {
   Layers,
   Settings2,
   Sparkles,
-  Copy,
   Eye,
   EyeOff,
   Pencil,
@@ -74,7 +73,6 @@ interface UserItem {
   territories: string[]
   assignedPrivateNode: string
   ipRestrictionEnabled: boolean
-  assignedPassword?: string
 }
 
 // Sovereign system roles available for assignment
@@ -207,7 +205,6 @@ export function UserGovernancePanel() {
   const [govMustChangePassword, setGovMustChangePassword] = useState(false)
   const [govIpRestriction, setGovIpRestriction] = useState(false)
   const [savingGovernance, setSavingGovernance] = useState(false)
-  const [revealedPasswords, setRevealedPasswords] = useState<Record<string, boolean>>({})
   const [mfaQrUser, setMfaQrUser] = useState<UserItem | null>(null)
 
   const fetchUsers = async () => {
@@ -442,13 +439,7 @@ export function UserGovernancePanel() {
       })
       const data = await res.json()
       if (res.ok && data.success) {
-        const activePwd = data.activePassword || user.assignedPassword || 'Admin@123'
-        if (navigator.clipboard) {
-          navigator.clipboard.writeText(activePwd).catch(() => null)
-        }
-        toast.success(
-          `Account for ${user.email} unlocked! Password: "${activePwd}" (copied to clipboard to give to user).`
-        )
+        toast.success(`Account for ${user.email} unlocked. The password is unchanged.`)
         fetchUsers()
       } else {
         toast.error(data.error || 'Failed to unlock user')
@@ -659,7 +650,7 @@ export function UserGovernancePanel() {
     try {
       setProvisioningAll(true)
       toast.info('⚡ Executing Sovereign Bulk Provisioning...', {
-        description: 'Auto-provisioning features, racks, cameras, vault credentials & governance across all organizations.',
+        description: 'Auto-provisioning features, racks, cameras & governance. Only missing settings are added; existing values stay as they are.',
       })
       const res = await fetch('/api/platform/provision-all-admins', {
         method: 'POST',
@@ -667,7 +658,7 @@ export function UserGovernancePanel() {
       const data = await res.json()
       if (res.ok && data.success) {
         toast.success('🚀 Sovereign Bulk Provisioning Complete', {
-          description: `${data.report.totalOrgs} Organizations, ${data.report.totalAdmins} Admin Accounts, ${data.report.settingsUpserted} Settings, and ${data.report.camerasMapped} Cameras provisioned in DB!`,
+          description: `${data.report.totalOrgs} Organizations, ${data.report.totalAdmins} Admin Accounts, ${data.report.settingsUpserted} missing Settings added, and ${data.report.camerasMapped} Cameras provisioned in DB!`,
         })
         fetchUsers()
       } else {
@@ -901,33 +892,6 @@ export function UserGovernancePanel() {
                           <div className="font-semibold text-foreground">{u.name}</div>
                           <div className="text-[11px] text-muted-foreground">{u.email}</div>
                           {u.phone && <div className="text-[10px] text-slate-400 font-mono">{u.phone}</div>}
-
-                          {/* SuperAdmin-Only Password Reveal & Copy to give to user */}
-                          {u.assignedPassword && (
-                            <div className="mt-1 flex items-center gap-1 font-mono text-[10px] bg-amber-500/10 text-amber-900 dark:text-amber-300 px-1.5 py-0.5 rounded border border-amber-500/30 w-fit">
-                              <KeyRound className="h-2.5 w-2.5 text-amber-600" />
-                              <span className="font-semibold">{revealedPasswords[u.id] ? u.assignedPassword : '••••••••'}</span>
-                              <button
-                                type="button"
-                                onClick={() => setRevealedPasswords((prev) => ({ ...prev, [u.id]: !prev[u.id] }))}
-                                className="ml-1 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
-                                title={revealedPasswords[u.id] ? 'Hide Password' : 'Show Password (SuperAdmin Only)'}
-                              >
-                                {revealedPasswords[u.id] ? <EyeOff className="h-2.5 w-2.5" /> : <Eye className="h-2.5 w-2.5" />}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  navigator.clipboard?.writeText(u.assignedPassword!)
-                                  toast.success(`Copied password for ${u.name} to clipboard`)
-                                }}
-                                className="ml-0.5 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200"
-                                title="Copy Password to give to user"
-                              >
-                                <Copy className="h-2.5 w-2.5" />
-                              </button>
-                            </div>
-                          )}
                         </td>
 
                         {/* Organization & Branch */}

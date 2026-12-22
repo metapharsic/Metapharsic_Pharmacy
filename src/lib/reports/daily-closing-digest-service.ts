@@ -468,7 +468,7 @@ _Generated automatically at 11:30 PM by PharmaCare Operations Platform_${noteSuf
       ownerPhone = branch.organization.phone
     }
     if (!ownerPhone) {
-      ownerPhone = process.env.WHATSAPP_OWNER_PHONE || '+919876543210'
+      ownerPhone = process.env.WHATSAPP_OWNER_PHONE || ''
     }
 
     const waMeLink = generateWaMeLink(ownerPhone, formattedWhatsAppText)
@@ -533,7 +533,10 @@ _Generated automatically at 11:30 PM by PharmaCare Operations Platform_${noteSuf
     organizationId?: string
   ): Promise<{ digest: DailyClosingDigestData; sendResult: WhatsAppSendResult }> {
     const digest = await this.generateDigest(branchId, targetDate, organizationId)
-    const phoneToUse = recipientPhone || digest.ownerPhone || '+919876543210'
+    const phoneToUse = recipientPhone || digest.ownerPhone
+    if (!phoneToUse) {
+      throw new Error('No owner WhatsApp number is set for this shop. Add it in Settings first.')
+    }
 
     const sendResult = await WhatsAppService.sendMessage({
       toPhone: phoneToUse,

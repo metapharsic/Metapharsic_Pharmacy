@@ -6,6 +6,8 @@ import { requirePermission, assertAssignableRoles } from '@/lib/auth/auth-helper
 import { generateTotpSecret } from '@/lib/auth/totp-service'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import prisma from '@/lib/db/prisma'
+import { ensureTenantSaasRecords } from '@/lib/onboarding/tenant-saas-records'
+import { TERRITORIES, type TerritoryCode } from '@/lib/territory/territory-config'
 import { createUserSchema } from '@/lib/validations/user'
 
 // GET /api/users
@@ -163,11 +165,15 @@ export async function POST(req: NextRequest) {
         while (await prisma.organization.findFirst({ where: { OR: [{ code: finalCode }, { slug: finalCode.toLowerCase() }] } })) {
           finalCode = `${baseCode.slice(0, 6)}${attempt++}`
         }
+        const terr = TERRITORIES[(data.territory || 'IN').toUpperCase() as TerritoryCode] || TERRITORIES.IN
         const newOrg = await prisma.organization.create({
           data: {
             name: `${data.name.trim()} Pharmacy`,
             code: finalCode,
             slug: finalCode.toLowerCase(),
+            country: terr.nameEn,
+            currency: terr.currency.code,
+            timezone: terr.timezone,
             status: 'ACTIVE',
             email: data.email,
             phone: data.phone,
@@ -181,6 +187,11 @@ export async function POST(req: NextRequest) {
             isHeadOffice: true,
             isActive: true,
           },
+        })
+        await ensureTenantSaasRecords({
+          organizationId: newOrg.id,
+          countryCode: terr.code,
+          legalName: newOrg.name,
         })
         targetOrgId = newOrg.id
         data.branchId = newBranch.id

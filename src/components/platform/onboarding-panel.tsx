@@ -551,7 +551,7 @@ export function OnboardingPanel() {
                 Store code: <b>{creds.storeCode}</b> · Login: <b>{creds.email}</b> · Temporary password:{' '}
                 <code className="rounded bg-muted px-1">{creds.initialPassword}</code>
               </p>
-              <p className="text-xs text-muted-foreground">The owner must change the password at first login. Starter staff logins use the same password.</p>
+              <p className="text-xs text-muted-foreground">The owner must change the password at first login. The owner adds staff with their real email addresses.</p>
             </div>
             {creds.userId && (
               <MfaQrSetupCard

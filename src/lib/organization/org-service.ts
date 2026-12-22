@@ -6,7 +6,7 @@ import bcrypt from 'bcryptjs'
 
 import prisma from '@/lib/db/prisma'
 import { generateTotpSecret } from '@/lib/auth/totp-service'
-import { ensureTenantSaasRecords, type TenantSaasResult } from '@/lib/onboarding/tenant-saas-records'
+import { ensureHomeLegalEntity, ensureTenantSaasRecords, type TenantSaasResult } from '@/lib/onboarding/tenant-saas-records'
 import { TerritoryCode, TERRITORIES } from '@/lib/territory/territory-config'
 import {
   provisionSovereignTenant,
@@ -271,7 +271,7 @@ export interface OnboardChemistShopInput {
 }
 
 /** Old org plan names → SaaS plan tiers (Plan.code). */
-function toSaasPlanCode(orgPlan?: string): string {
+export function toSaasPlanCode(orgPlan?: string): string {
   switch ((orgPlan || '').toUpperCase()) {
     case 'ENTERPRISE':
       return 'ENTERPRISE'
@@ -376,16 +376,11 @@ export async function onboardChemistShop(input: OnboardChemistShopInput) {
     },
   })
 
-  // 3. Create Shop Admin User and default starter child staff (Manager, Pharmacist, Cashier)
+  // 3. Create Shop Admin User
   const rawPassword = input.adminPassword || 'Chemist@123'
   const hashedPassword = await bcrypt.hash(rawPassword, 12)
 
-  const [ownerRole, managerRole, pharmacistRole, cashierRole] = await Promise.all([
-    prisma.role.findUnique({ where: { name: 'owner' } }),
-    prisma.role.findUnique({ where: { name: 'manager' } }),
-    prisma.role.findUnique({ where: { name: 'pharmacist' } }),
-    prisma.role.findUnique({ where: { name: 'cashier' } }),
-  ])
+  const ownerRole = await prisma.role.findUnique({ where: { name: 'owner' } })
 
   const resolvedPhone = (input.adminPhone || input.phone)?.trim() || null
 
@@ -408,56 +403,8 @@ export async function onboardChemistShop(input: OnboardChemistShopInput) {
     },
   })
 
-  // Starter child staff: Manager, Pharmacist, Cashier
-  const emailDomain = input.adminEmail.includes('@') ? input.adminEmail.split('@')[1] : 'pharmacare.local'
-  const lowerCode = cleanCode.toLowerCase()
-
-  try {
-    if (managerRole) {
-      await prisma.user.create({
-        data: {
-          name: `${input.name} - Store Manager`,
-          email: `${lowerCode}.manager@${emailDomain}`,
-          password: hashedPassword,
-          organizationId: org.id,
-          branchId: branch.id,
-          isActive: true,
-          totpSecret: generateTotpSecret(),
-          userRoles: { create: { roleId: managerRole.id } },
-        },
-      })
-    }
-    if (pharmacistRole) {
-      await prisma.user.create({
-        data: {
-          name: `${input.name} - Chief Pharmacist`,
-          email: `${lowerCode}.pharmacist@${emailDomain}`,
-          password: hashedPassword,
-          organizationId: org.id,
-          branchId: branch.id,
-          isActive: true,
-          totpSecret: generateTotpSecret(),
-          userRoles: { create: { roleId: pharmacistRole.id } },
-        },
-      })
-    }
-    if (cashierRole) {
-      await prisma.user.create({
-        data: {
-          name: `${input.name} - Cashier Counter 01`,
-          email: `${lowerCode}.cashier@${emailDomain}`,
-          password: hashedPassword,
-          organizationId: org.id,
-          branchId: branch.id,
-          isActive: true,
-          totpSecret: generateTotpSecret(),
-          userRoles: { create: { roleId: cashierRole.id } },
-        },
-      })
-    }
-  } catch {
-    // Non-blocking fallback for child staff creation
-  }
+  // No starter staff: a made-up e-mail address may belong to a stranger, who could then
+  // receive login and password-reset codes. The owner adds staff with their real addresses.
 
   // 4. Create default organization settings
   const defaultSettings: Record<string, string> = {
@@ -581,8 +528,14 @@ export async function createBranch(
   organizationId: string,
   data: Omit<Prisma.BranchCreateInput, 'organization'>
 ): Promise<Branch> {
+  // The legal entity gives the branch its tax country and currency
+  const legalEntityId = data.legalEntity ? null : await ensureHomeLegalEntity(organizationId)
   return prisma.branch.create({
-    data: { ...data, organization: { connect: { id: organizationId } } },
+    data: {
+      ...data,
+      organization: { connect: { id: organizationId } },
+      ...(legalEntityId ? { legalEntity: { connect: { id: legalEntityId } } } : {}),
+    },
   })
 }
 

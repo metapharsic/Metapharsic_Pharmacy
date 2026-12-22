@@ -8,6 +8,8 @@
  */
 import { Prisma } from '@prisma/client'
 
+import { organizationCountryCode } from '@/lib/territory/country-code'
+
 import {
   computeComponentAmounts,
   defaultComponents,
@@ -37,9 +39,6 @@ export interface SellerTaxContext {
   stateCode: string | null
 }
 
-const COUNTRY_BY_NAME: Record<string, string> = {
-  india: 'IN', oman: 'OM', bahrain: 'BH', 'saudi arabia': 'SA', ksa: 'SA', qatar: 'QA', maldives: 'MV',
-}
 const DECIMALS: Record<string, number> = { OMR: 3, BHD: 3, KWD: 3 }
 
 /** Seller side of a branch: legal entity → country, currency, GST state. */
@@ -68,7 +67,7 @@ export async function resolveSellerContext(db: Db, branchId: string): Promise<Se
   if (!branch) return null
   const le = branch.legalEntity
   const countryCode: string =
-    le?.countryCode ?? COUNTRY_BY_NAME[(branch.organization?.country ?? 'India').toLowerCase()] ?? 'IN'
+    le?.countryCode ?? organizationCountryCode(branch.organization) ?? 'IN'
   const currency: string = le?.currency ?? branch.organization?.currency ?? 'INR'
   const stateCode =
     countryCode === 'IN'

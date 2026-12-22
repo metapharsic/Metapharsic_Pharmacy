@@ -1,5 +1,7 @@
 import type { PrismaClient } from '@prisma/client'
 
+import { organizationCountryCode } from '../../src/lib/territory/country-code'
+
 export async function seedOrganization(prisma: PrismaClient) {
   const org = await prisma.organization.upsert({
     where: { id: 'default-org' },
@@ -79,11 +81,6 @@ const SAAS_APPLICATIONS = [
   { code: 'ETP', name: 'ETP Project Management', status: 'NOT_DEPLOYED' },
 ]
 
-const COUNTRY_NAME_TO_CODE: Record<string, string> = {
-  india: 'IN', in: 'IN', oman: 'OM', om: 'OM', bahrain: 'BH', bh: 'BH',
-  'saudi arabia': 'SA', saudi: 'SA', ksa: 'SA', sa: 'SA',
-}
-
 export async function seedSaasControlPlane(prisma: PrismaClient) {
   for (const c of SAAS_COUNTRIES) {
     // isLaunched is only seeded on create: a country launched from /platform must stay launched on re-seed
@@ -124,29 +121,42 @@ export async function seedSaasControlPlane(prisma: PrismaClient) {
   // Backfill: each organization -> one LegalEntity in its country + Pharmacy subscription
   const orgs = await prisma.organization.findMany({ include: { branches: true, legalEntities: true } })
   for (const org of orgs) {
-    const countryCode = COUNTRY_NAME_TO_CODE[(org.country || 'India').trim().toLowerCase()] ?? 'IN'
-    const country = SAAS_COUNTRIES.find((c) => c.code === countryCode)!
-    let entity = org.legalEntities.find((e) => e.countryCode === countryCode)
-    if (!entity) {
+    const countryCode = organizationCountryCode(org)
+    const country = SAAS_COUNTRIES.find((c) => c.code === countryCode)
+    // Never guess India: a wrong legal entity means wrong tax on every bill
+    let entity = country ? org.legalEntities.find((e) => e.countryCode === country.code) : org.legalEntities[0]
+    if (country && country.code !== 'IN') {
+      const india = org.legalEntities.find((e) => e.countryCode === 'IN')
+      if (india) {
+        const branches = org.branches.filter((b) => b.legalEntityId === india.id).length
+        console.warn(`  ! ${org.name} is in ${country.name} but also has an India legal entity (${branches} branches). Check if it is real.`)
+      }
+    }
+    if (!entity && !country) {
+      console.warn(`  ! ${org.name}: country "${org.country}" is not set up on the platform; no legal entity created`)
+    }
+    if (!entity && country) {
       entity = await prisma.legalEntity.create({
         data: {
           organizationId: org.id,
-          countryCode,
+          countryCode: country.code,
           legalName: org.legalName || org.name,
           taxId: org.gstin,
           businessRegNo: org.pan,
           licenceNo: org.dlNumber,
-          stateCode: countryCode === 'IN' && org.gstin ? org.gstin.slice(0, 2) : null,
+          stateCode: country.code === 'IN' && org.gstin ? org.gstin.slice(0, 2) : null,
           currency: org.currency || country.currency,
           financialYearStart: org.financialYearStart,
           address: org.address,
         },
       })
     }
-    await prisma.branch.updateMany({
-      where: { organizationId: org.id, legalEntityId: null },
-      data: { legalEntityId: entity.id },
-    })
+    if (entity) {
+      await prisma.branch.updateMany({
+        where: { organizationId: org.id, legalEntityId: null },
+        data: { legalEntityId: entity.id },
+      })
+    }
     await prisma.tenantApplication.upsert({
       where: { organizationId_applicationId: { organizationId: org.id, applicationId: pharmacy.id } },
       update: {},

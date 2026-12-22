@@ -97,16 +97,19 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         success: true,
         data: report,
-        message: `Successfully provisioned ${report.totalOrgs} organizations and ${report.whatsAppSettingsProvisioned} WhatsApp settings.`,
+        message: `Checked ${report.totalOrgs} organizations and added ${report.whatsAppSettingsProvisioned} missing WhatsApp settings. Existing settings were not changed.`,
       })
     }
 
     if (body.action === 'reprovision_single' && body.organizationId) {
       const org = await provisionSingleOrganization(body.organizationId)
+      if (!org) {
+        return NextResponse.json({ success: false, error: 'Organization not found' }, { status: 404 })
+      }
       return NextResponse.json({
         success: true,
         data: org,
-        message: `Successfully re-provisioned organization ${org?.name}.`,
+        message: `Missing settings added for ${org.name}. Existing settings were not changed.`,
       })
     }
 
