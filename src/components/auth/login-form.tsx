@@ -10,6 +10,7 @@ import {
   Lock,
   Mail,
   ShieldCheck,
+  Smartphone,
   ArrowLeft,
   CheckCircle2,
 } from 'lucide-react'
@@ -34,6 +35,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { ROUTES } from '@/lib/constants/routes'
 import { loginSchema, type LoginInput } from '@/lib/validations/auth'
+import { MfaEnrollStep } from './mfa-enroll-step'
 import { ThreadStatusCard, type ThreadItem } from './thread-status-card'
 import { LanguageToggle } from '@/components/shared/language-toggle'
 import { useI18n } from '@/lib/i18n/i18n-context'
@@ -51,8 +53,10 @@ export function LoginForm() {
   const callbackUrl = searchParams.get('callbackUrl') ?? ROUTES.DASHBOARD
   const { t } = useI18n()
 
-  // Authentication Step: 'CREDENTIALS' | 'MFA' | 'EMAIL_OTP'
-  const [authStep, setAuthStep] = useState<'CREDENTIALS' | 'MFA' | 'EMAIL_OTP'>('CREDENTIALS')
+  // Authentication Step: 'CREDENTIALS' | 'MFA' | 'MFA_ENROLL' | 'EMAIL_OTP'
+  const [authStep, setAuthStep] = useState<
+    'CREDENTIALS' | 'MFA' | 'MFA_ENROLL' | 'EMAIL_OTP'
+  >('CREDENTIALS')
   const [showPassword, setShowPassword] = useState(false)
   const [rememberMe, setRememberMe] = useState(false)
   const [mfaCode, setMfaCode] = useState('')
@@ -394,6 +398,8 @@ export function LoginForm() {
                 ? t('auth.signIn', 'Sign In')
                 : authStep === 'EMAIL_OTP'
                   ? 'Sign In via Gmail OTP'
+                  : authStep === 'MFA_ENROLL'
+                    ? 'Set Up Authenticator App'
                   : t('auth.mfaTitle', 'Two-Factor Authentication')}
             </CardTitle>
             <CardDescription className="text-xs text-muted-foreground">
@@ -401,6 +407,8 @@ export function LoginForm() {
                 ? t('auth.welcomeBack', 'Enter your registered credentials to access your dispensary terminal.')
                 : authStep === 'EMAIL_OTP'
                   ? 'Receive a 6-digit one-time code directly in your registered Gmail inbox.'
+                  : authStep === 'MFA_ENROLL'
+                    ? 'Register your phone once. After that the app gives you a code for every sign-in.'
                   : t('auth.mfaSubtitle', 'Enter the 6-digit verification code from your authenticator application.')}
             </CardDescription>
           </div>
@@ -680,6 +688,14 @@ export function LoginForm() {
               </Button>
             </CardFooter>
           </form>
+        ) : authStep === 'MFA_ENROLL' ? (
+          /* REGISTER THE AUTHENTICATOR APP ON A PHONE */
+          <MfaEnrollStep
+            email={getValues('email')}
+            password={getValues('password')}
+            onDone={(code) => executeAuthenticationPipeline(getValues('email'), getValues('password'), code)}
+            onBack={() => setAuthStep('MFA')}
+          />
         ) : (
           /* STEP 2: TWO-FACTOR AUTHENTICATION (MFA) */
           <form onSubmit={handleMfaSubmit}>
@@ -728,6 +744,20 @@ export function LoginForm() {
                 ) : (
                   'Verify & Access Terminal'
                 )}
+              </Button>
+
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setMfaCode('')
+                  setAuthStep('MFA_ENROLL')
+                }}
+                disabled={isExecutingThreads || isSubmitting}
+                className="w-full gap-2 text-xs font-medium"
+              >
+                <Smartphone className="h-4 w-4 text-teal-600" />
+                No code yet? Set up authenticator on phone
               </Button>
 
               <Button
