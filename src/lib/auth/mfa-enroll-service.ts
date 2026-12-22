@@ -14,6 +14,7 @@ import crypto from 'crypto'
 import bcrypt from 'bcryptjs'
 import QRCode from 'qrcode'
 
+import { accessBlock } from '@/lib/auth/account-access'
 import { sendEmail } from '@/lib/auth/email-service'
 import { passwordLoginBlocked } from '@/lib/auth/enterprise-sso-service'
 import { recordFailedPassword } from '@/lib/auth/login-lockout'
@@ -76,11 +77,8 @@ async function checkPassword(identifier: string, password: string) {
   if (!(await bcrypt.compare(password, user.password))) {
     throw new MfaEnrollError(await recordFailedPassword(user), 401)
   }
-  if (!user.isActive) throw new MfaEnrollError('Your account has been deactivated', 403)
-  const org = user.organization || user.branch?.organization || null
-  if (org?.status === 'SUSPENDED' && !user.isSuperAdmin) {
-    throw new MfaEnrollError('This Chemist Shop subscription has been suspended.', 403)
-  }
+  const blocked = accessBlock(user)
+  if (blocked) throw new MfaEnrollError(blocked.message, 403)
   if (await passwordLoginBlocked(user)) {
     throw new MfaEnrollError('Your company uses single sign-on. Use "Sign in with company SSO".', 403)
   }

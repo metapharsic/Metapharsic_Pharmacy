@@ -70,26 +70,26 @@
 
 ## 4. Chemist Onboarding + SuperAdmin Gap Analysis (22 December 2026)
 
-Code read at commit `cb91ed7`. Found by reading code. Not clicked on live site. C1–C6 fixed in code 22 Dec 2026 (not on live yet); the rest is open.
+Code read at commit `cb91ed7`. Found by reading code. Not clicked on live site. C1–C6 fixed and on live 22 Dec 2026. L1–L3 fixed in code, not on live yet. The rest is open.
 
 ### 4.1 Critical (fix first)
 
 | # | Gap | What happen | Where |
 |---|---|---|---|
-| C1 | Password saved as plain text | Every password set or reset by admin is stored readable, and shown in Users tab. DB leak = all shops open. **FIXED 22 Dec 2026 in code, not on live.** Nothing stores or shows passwords now. Old saved rows: delete with `npx tsx scripts/purge-credential-vault.ts --confirm` (not run yet). | `api/platform/users/route.ts`, `api/users/[id]/route.ts`, `api/platform/organizations/[id]/route.ts:202` |
-| C2 | Login lockout not work from login page | Login page checks password at `/api/login-threads` first. That route never counts wrong tries. Attacker can guess forever. **FIXED 22 Dec 2026 in code, not on live.** Login page, direct login and authenticator setup share one counter (`lib/auth/login-lockout.ts`). Locks SuperAdmin too; SuperAdmin can still enter with email code. Wrong 6-digit codes still not counted. | `lib/auth/multi-thread-login-service.ts`, `components/auth/login-form.tsx` |
-| C3 | "Auto-Provision All Admins" button is dangerous | One click sets ALL shops to INR / GST 18 / India zone settings, overwrites real WhatsApp token with fake one, invents phone numbers. WhatsApp "reprovision" does same. A shop **owner** can call the first one too, not only SuperAdmin. **FIXED 22 Dec 2026 in code, not on live.** SuperAdmin only. Adds missing settings only, tax and currency from shop country, no fake phone or token. EOD report no longer falls back to a sample number. | `lib/provisioning/bulk-admin-provisioner.ts`, `api/platform/provision-all-admins/route.ts:15` |
-| C4 | Gulf shop can get India GST | Shop country is saved as "Sultanate of Oman". Tax code only knows "Oman", so falls back to India. Hits any branch with no legal entity: new shop made from Users tab, and every 2nd branch a shop adds itself. **FIXED 22 Dec 2026 in code, not on live.** One country lookup (`lib/territory/country-code.ts`). New shops and new branches get legal entity in own country. | `lib/tax/tax-rule-service.ts:40,71`, `api/branches/route.ts` |
-| C5 | `db:sync-saas` adds false India company | Same name mismatch. Each sync gives Gulf shops an extra India legal entity. **FIXED 22 Dec 2026 in code, not on live.** Sync uses same lookup, never guesses India, warns when a Gulf shop has an India entity. | `prisma/seeds/organization.ts:82,127` |
-| C6 | Staff logins on made-up emails | Creates `code.manager@`, `.pharmacist@`, `.cashier@` on owner's email domain. If owner uses gmail, that mailbox may belong to a stranger, who can request an email login code. All three share owner's first password. **FIXED 22 Dec 2026 in code, not on live.** Only owner login is created. Logins already made on live are still there. | `lib/organization/org-service.ts:412` |
+| C1 | Password saved as plain text | Every password set or reset by admin is stored readable, and shown in Users tab. DB leak = all shops open. **FIXED 22 Dec 2026, on live.** Nothing stores or shows passwords now. Old saved rows: deleted on live 22 Dec (89 rows). On other DBs run `npx tsx scripts/purge-credential-vault.ts --confirm`. | `api/platform/users/route.ts`, `api/users/[id]/route.ts`, `api/platform/organizations/[id]/route.ts:202` |
+| C2 | Login lockout not work from login page | Login page checks password at `/api/login-threads` first. That route never counts wrong tries. Attacker can guess forever. **FIXED 22 Dec 2026, on live.** Login page, direct login and authenticator setup share one counter (`lib/auth/login-lockout.ts`). Locks SuperAdmin too; SuperAdmin can still enter with email code. Wrong 6-digit codes still not counted. | `lib/auth/multi-thread-login-service.ts`, `components/auth/login-form.tsx` |
+| C3 | "Auto-Provision All Admins" button is dangerous | One click sets ALL shops to INR / GST 18 / India zone settings, overwrites real WhatsApp token with fake one, invents phone numbers. WhatsApp "reprovision" does same. A shop **owner** can call the first one too, not only SuperAdmin. **FIXED 22 Dec 2026, on live.** SuperAdmin only. Adds missing settings only, tax and currency from shop country, no fake phone or token. EOD report no longer falls back to a sample number. | `lib/provisioning/bulk-admin-provisioner.ts`, `api/platform/provision-all-admins/route.ts:15` |
+| C4 | Gulf shop can get India GST | Shop country is saved as "Sultanate of Oman". Tax code only knows "Oman", so falls back to India. Hits any branch with no legal entity: new shop made from Users tab, and every 2nd branch a shop adds itself. **FIXED 22 Dec 2026, on live.** One country lookup (`lib/territory/country-code.ts`). New shops and new branches get legal entity in own country. | `lib/tax/tax-rule-service.ts:40,71`, `api/branches/route.ts` |
+| C5 | `db:sync-saas` adds false India company | Same name mismatch. Each sync gives Gulf shops an extra India legal entity. **FIXED 22 Dec 2026, on live.** Sync uses same lookup, never guesses India, warns when a Gulf shop has an India entity. | `prisma/seeds/organization.ts:82,127` |
+| C6 | Staff logins on made-up emails | Creates `code.manager@`, `.pharmacist@`, `.cashier@` on owner's email domain. If owner uses gmail, that mailbox may belong to a stranger, who can request an email login code. All three share owner's first password. **FIXED 22 Dec 2026, on live.** Only owner login is created. Logins already made on live are still there. | `lib/organization/org-service.ts:412` |
 
 ### 4.2 Logic breakers
 
 | # | Gap | What happen |
 |---|---|---|
-| L1 | "Must change password" is never checked | Flag is saved, no code reads it at login. Screen says owner must change. Not true. |
-| L2 | Subscription expiry does nothing | Only SUSPENDED blocks login. Expired date or EXPIRED status = shop keep working free. |
-| L3 | Suspend does not kick out logged-in users | Status is checked only at login. Session lasts up to 30 days. |
+| L1 | "Must change password" is never checked | Flag is saved, no code reads it at login. Screen says owner must change. Not true. **FIXED 22 Dec 2026 in code, not on live.** User with the flag must set own password on `/change-password` before any page or API works. SSO-only users skip it. |
+| L2 | Subscription expiry does nothing | Only SUSPENDED blocks login. Expired date or EXPIRED status = shop keep working free. **FIXED 22 Dec 2026 in code, not on live.** Blocks login and open sessions 7 days after end date (`SUBSCRIPTION_GRACE_DAYS`), or at once when status is EXPIRED. Owner and manager see a warning from 7 days before. No end date = no block. |
+| L3 | Suspend does not kick out logged-in users | Status is checked only at login. Session lasts up to 30 days. **FIXED 22 Dec 2026 in code, not on live.** Checked on every request (`lib/auth/account-access.ts`); open screens are sent to login within 1 minute. Forgot-password no longer switches a deactivated user back on. |
 | L4 | Shop is open before "Activate" | Create tenant sets org ACTIVE, so login works before owner acceptance and go-live. |
 | L5 | Failed "Create tenant" gets stuck | Steps are not one transaction. Fail half way = shop row stays, retry says "store code already in use". |
 | L6 | Turn on Geo-fencing = every shop locked out | Compares "SULTANATE OF OMAN" with code "OM". Never match. SuperAdmin not affected. |
@@ -140,7 +140,7 @@ Code read at commit `cb91ed7`. Found by reading code. Not clicked on live site. 
 
 ### 4.6 Fix order
 
-1. C1–C6 (done in code 22 Dec, live pending), plus L1, L2, L3, L6.
+1. C1–C6 done. L1, L2, L3 done in code, live pending. L6 open.
 2. L4, L5, L7, L8 and S1–S5: one onboarding path, one status, one transaction.
 3. N1–N10: make it real or remove from screen.
 4. 4.5 features: emails and licence reminders first.

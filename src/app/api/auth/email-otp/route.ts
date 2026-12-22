@@ -3,6 +3,7 @@ import type { NextRequest } from 'next/server'
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
 import prisma from '@/lib/db/prisma'
+import { accessBlock } from '@/lib/auth/account-access'
 import { sendEmail } from '@/lib/auth/email-service'
 
 export const dynamic = 'force-dynamic'
@@ -35,19 +36,9 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    if (!user.isActive) {
-      return NextResponse.json(
-        { success: false, error: 'This account has been deactivated.' },
-        { status: 403 }
-      )
-    }
-
-    const org = user.organization || user.branch?.organization || null
-    if (org && org.status === 'SUSPENDED' && !user.isSuperAdmin) {
-      return NextResponse.json(
-        { success: false, error: 'This Chemist Shop subscription is suspended.' },
-        { status: 403 }
-      )
+    const blocked = accessBlock(user)
+    if (blocked) {
+      return NextResponse.json({ success: false, error: blocked.message }, { status: 403 })
     }
 
     if (user.lockedUntil && user.lockedUntil > new Date() && !user.isSuperAdmin) {

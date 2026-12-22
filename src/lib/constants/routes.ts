@@ -7,6 +7,7 @@ export const ROUTES = {
   LOGIN: '/login',
   LOGOUT: '/logout',
   RESET_PASSWORD: '/reset-password',
+  CHANGE_PASSWORD: '/change-password',
   REGISTER: '/register',
 
   // Dashboard

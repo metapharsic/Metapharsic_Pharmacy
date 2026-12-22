@@ -12,6 +12,7 @@
 import prisma from '@/lib/db/prisma'
 import bcrypt from 'bcryptjs'
 import { getPlatformIAMPolicy, evaluateGeopoliticalIAMGate } from '@/lib/platform/iam-service'
+import { accessBlock } from '@/lib/auth/account-access'
 import { lockoutMessage, recordFailedPassword } from '@/lib/auth/login-lockout'
 import { verifyTotp } from '@/lib/auth/totp-service'
 
@@ -211,6 +212,13 @@ export async function executeMultiThreadLogin(credentials: {
       threads[0].status = 'ERROR'
       threads[0].details = 'Password hash comparison failed'
       throw new Error(await recordFailedPassword(user))
+    }
+
+    const blocked = accessBlock(user)
+    if (blocked) {
+      threads[0].status = 'ERROR'
+      threads[0].details = blocked.message
+      throw new Error(blocked.message)
     }
 
     // ── MFA VERIFICATION ──

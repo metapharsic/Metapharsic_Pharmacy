@@ -7,6 +7,7 @@ import GoogleProvider from 'next-auth/providers/google'
 
 import prisma from '@/lib/db/prisma'
 import { getPlatformIAMPolicy } from '@/lib/platform/iam-service'
+import { accessBlock } from '@/lib/auth/account-access'
 import { lockoutMessage, recordFailedPassword } from '@/lib/auth/login-lockout'
 import { verifyTotp } from '@/lib/auth/totp-service'
 import { consumeSsoTicket, passwordLoginBlocked } from '@/lib/auth/enterprise-sso-service'
@@ -202,14 +203,8 @@ export function buildAuthOptions(
           throw new Error('Invalid email or password')
         }
 
-        if (!user.isActive) {
-          throw new Error('Your account has been deactivated')
-        }
-
-        const org = user.organization || user.branch?.organization || null
-        if (org && org.status === 'SUSPENDED' && !user.isSuperAdmin) {
-          throw new Error('This Chemist Shop subscription has been suspended. Please contact platform support.')
-        }
+        const blocked = accessBlock(user)
+        if (blocked) throw new Error(blocked.message)
 
         if (await passwordLoginBlocked(user)) {
           throw new Error('Your company uses single sign-on. Use "Sign in with company SSO".')
@@ -288,14 +283,8 @@ export function buildAuthOptions(
         if (!user) {
           throw new Error('No account found for this email')
         }
-        if (!user.isActive) {
-          throw new Error('Your account has been deactivated')
-        }
-
-        const org = user.organization || user.branch?.organization || null
-        if (org && org.status === 'SUSPENDED' && !user.isSuperAdmin) {
-          throw new Error('This Chemist Shop subscription has been suspended.')
-        }
+        const blocked = accessBlock(user)
+        if (blocked) throw new Error(blocked.message)
         if (user.lockedUntil && user.lockedUntil > new Date() && !user.isSuperAdmin) {
           throw new Error('Account is temporarily locked.')
         }
@@ -372,13 +361,11 @@ export function buildAuthOptions(
           throw new Error('Single sign-on link expired. Please sign in again.')
         }
         const user = await prisma.user.findUnique({ where: { id: userId }, include: authUserInclude })
-        if (!user || !user.isActive) {
+        if (!user) {
           throw new Error('Your account has been deactivated')
         }
-        const org = user.organization || user.branch?.organization || null
-        if (org && org.status === 'SUSPENDED' && !user.isSuperAdmin) {
-          throw new Error('This Chemist Shop subscription has been suspended.')
-        }
+        const blocked = accessBlock(user)
+        if (blocked) throw new Error(blocked.message)
         await prisma.user.update({
           where: { id: user.id },
           data: { failedLoginCount: 0, lockedUntil: null, lastLoginAt: new Date() },
@@ -428,13 +415,9 @@ export function buildAuthOptions(
           if (!dbUser) {
             return '/login?error=NoAccountForGoogle'
           }
-          if (!dbUser.isActive) {
-            return '/login?error=AccountInactive'
-          }
-
-          const org = dbUser.organization || dbUser.branch?.organization || null
-          if (org && org.status === 'SUSPENDED' && !dbUser.isSuperAdmin) {
-            return '/login?error=OrganizationSuspended'
+          const blocked = accessBlock(dbUser)
+          if (blocked) {
+            return `/login?error=${blocked.code}`
           }
           if (dbUser.lockedUntil && dbUser.lockedUntil > new Date() && !dbUser.isSuperAdmin) {
             return '/login?error=AccountLocked'

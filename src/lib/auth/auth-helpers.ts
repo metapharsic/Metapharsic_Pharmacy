@@ -6,12 +6,15 @@ const cache = typeof reactCache === 'function' ? reactCache : (<T extends (...ar
 
 import type { PermissionCode } from '@/lib/constants/permissions'
 import { PERMISSIONS } from '@/lib/constants/permissions'
+import { ROUTES } from '@/lib/constants/routes'
 import prisma from '@/lib/db/prisma'
 import { refreshTenantDbRoutes } from '@/lib/db/tenant-db-router'
 import { bindRequestTenant } from '@/lib/db/tenant-scope'
 import { noteUserActivity } from '@/lib/platform/app-heartbeat-service'
 
+import { accessBlock, type AccessBlock } from './account-access'
 import { authOptions } from './auth-config'
+import { passwordLoginBlocked } from './enterprise-sso-service'
 import { SUPPORT_MODE_COOKIE, verifySupportContext } from './support-session'
 
 export type AuthUser = Session['user']
@@ -29,26 +32,67 @@ export function setAmbientTestUser(user: any) {
   ambientTestUser = user
 }
 
-export const getSession = cache(async (): Promise<Session | null> => {
+export const getSession = async (): Promise<Session | null> => {
+  const { session, block } = await getAccessState()
+  return block ? null : session
+}
+
+export interface AccessState {
+  session: Session | null
+  /** Why this signed-in user may not use the app; getSession() returns null while it is set. */
+  block: AccessBlock | null
+}
+
+/**
+ * The signed-in user together with the reason they are blocked, if any. Only for code that has to
+ * tell the user why (dashboard layout, forced password change); everything else uses getSession().
+ */
+export const getAccessState = cache(async (): Promise<AccessState> => {
   if (ambientTestUser) {
-    return {
+    const session = {
       user: ambientTestUser,
       expires: new Date(Date.now() + 86400000).toISOString(),
     } as Session
+    return { session, block: null }
   }
   let session: Session | null = null
   try {
     session = await getServerSession(authOptions)
   } catch {
-    return null
+    return { session: null, block: null }
   }
-  if (!session?.user?.id) return null
+  if (!session?.user?.id) return { session: null, block: null }
 
   const user = await prisma.user.findUnique({
     where: { id: session.user.id },
-    select: { id: true, isActive: true, isSuperAdmin: true, organizationId: true, branchId: true },
+    select: {
+      id: true,
+      isActive: true,
+      isSuperAdmin: true,
+      mustChangePassword: true,
+      organizationId: true,
+      branchId: true,
+      organization: { select: { status: true, subscriptionExpiresAt: true } },
+      branch: { select: { organization: { select: { status: true, subscriptionExpiresAt: true } } } },
+    },
   })
-  if (!user || !user.isActive) return null
+  if (!user) return { session: null, block: null }
+
+  const block = accessBlock(user)
+  if (block) return { session, block }
+  // Company single sign-on users have no password of their own to change
+  if (user.mustChangePassword && !(await passwordLoginBlocked(user))) {
+    return {
+      session,
+      block: { code: 'PasswordChangeRequired', message: 'Set your own password to continue.' },
+    }
+  }
+  // The copy inside the login token can be weeks old
+  const org = user.organization ?? user.branch?.organization
+  if (session.user.organization && org) {
+    session.user.organization.status = org.status
+    session.user.organization.subscriptionExpiresAt = org.subscriptionExpiresAt?.toISOString() ?? null
+  }
 
   session.user.isSuperAdmin = Boolean(user.isSuperAdmin)
   if (user.organizationId !== undefined) {
@@ -83,8 +127,15 @@ export const getSession = cache(async (): Promise<Session | null> => {
   // Live "logged-in users" count for the owner console (throttled, never throws)
   void noteUserActivity(user.id)
 
-  return session
+  return { session, block: null }
 })
+
+/** Page a user must be sent to before using the app, or null when they may stay. */
+export function accessRedirect({ session, block }: AccessState): string | null {
+  if (!session) return ROUTES.LOGIN
+  if (!block) return null
+  return block.code === 'PasswordChangeRequired' ? ROUTES.CHANGE_PASSWORD : `${ROUTES.LOGIN}?error=${block.code}`
+}
 
 /**
  * Get the current user, throws if not authenticated

@@ -89,6 +89,7 @@ export function LoginForm() {
       NoAccountForGoogle: 'No pharmacy or SuperAdmin account is registered for that Gmail address.',
       AccountInactive: 'Your account has been deactivated. Contact your administrator.',
       OrganizationSuspended: 'This Chemist Shop subscription has been suspended.',
+      SubscriptionExpired: 'This Chemist Shop subscription has expired. Contact platform support to renew.',
       AccountLocked: 'Your account is temporarily locked. Try again later or reset your password.',
       GoogleEmailNotVerified: 'Your Google account email is not verified.',
       OAuthAccountNotLinked: 'This email is linked to another sign-in method.',

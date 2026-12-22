@@ -188,7 +188,7 @@ export async function POST(req: Request) {
           password: hashedPassword,
           failedLoginCount: 0,
           lockedUntil: null,
-          isActive: true,
+          mustChangePassword: false,
         },
       })
 

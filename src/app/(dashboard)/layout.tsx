@@ -1,11 +1,14 @@
 import type { Metadata } from 'next'
 import { redirect } from 'next/navigation'
 
+import { AccessWatcher } from '@/components/layout/access-watcher'
 import { Header } from '@/components/layout/header'
 import { Sidebar } from '@/components/layout/sidebar'
+import { SubscriptionBanner } from '@/components/layout/subscription-banner'
 import { SupportModeBanner } from '@/components/platform/support-mode-banner'
 import { PosFloatingRestore } from '@/components/pos/pos-floating-restore'
-import { getSession } from '@/lib/auth/auth-helpers'
+import { subscriptionNotice } from '@/lib/auth/account-access'
+import { accessRedirect, getAccessState } from '@/lib/auth/auth-helpers'
 import { ROUTES } from '@/lib/constants/routes'
 
 export const metadata: Metadata = {
@@ -16,11 +19,18 @@ export const dynamic = 'force-dynamic'
 export const revalidate = 0
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
-  const session = await getSession()
-
-  if (!session) {
-    redirect(ROUTES.LOGIN)
+  const access = await getAccessState()
+  const destination = accessRedirect(access)
+  if (destination || !access.session) {
+    redirect(destination ?? ROUTES.LOGIN)
   }
+  const { session } = access
+
+  const canRenew = session.user.roles?.some((r) => r === 'owner' || r === 'manager')
+  const notice =
+    canRenew && !session.user.isSuperAdmin && !session.user.supportContext
+      ? subscriptionNotice(session.user.organization?.subscriptionExpiresAt)
+      : null
 
   const supportContext = session.user.supportContext ?? null
 
@@ -31,6 +41,8 @@ export default async function DashboardLayout({ children }: { children: React.Re
       <div className="flex flex-1 flex-col overflow-hidden relative z-10">
         <Header supportContext={supportContext} />
         <SupportModeBanner supportContext={supportContext} />
+        <AccessWatcher />
+        {notice && <SubscriptionBanner notice={notice} />}
         <main className="flex-1 overflow-y-auto p-6 relative">
           {children}
         </main>

@@ -1,8 +1,5 @@
-import { getServerSession } from 'next-auth'
-
 import prisma from '@/lib/db/prisma'
 import { getManagedBranchIds } from '@/lib/organization/territory-structure-service'
-import { authOptions } from './auth-config'
 import { getSession } from './auth-helpers'
 
 export interface TenantContext {
@@ -27,13 +24,6 @@ export async function getTenantContext(req?: Request): Promise<TenantContext | n
     session = await getSession()
   } catch {
     // In non-request or standalone execution contexts
-  }
-  if (!session?.user?.id) {
-    try {
-      session = await getServerSession(authOptions)
-    } catch {
-      // In non-standard environments, ignore and proceed
-    }
   }
 
   if (!session?.user?.id) {
