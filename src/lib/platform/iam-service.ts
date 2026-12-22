@@ -1,5 +1,8 @@
 import prisma from '@/lib/db/prisma'
-import { TerritoryCode, getTerritory } from '@/lib/territory/territory-config'
+import { organizationCountryCode } from '@/lib/territory/country-code'
+import type { TerritoryCode } from '@/lib/territory/territory-config'
+import { getTerritory } from '@/lib/territory/territory-config'
+
 import { resolveGeoZone } from './geo-zones'
 
 export interface PlatformIAMPolicy {
@@ -26,11 +29,11 @@ export interface PlatformIAMPolicy {
   allowedTerritories: TerritoryCode[]
   allowedZones: string[]
   blockCrossBorderLogins: boolean
-  
+
   // Shift & Operating Hours Control
   allowDispensaryAfterHours: boolean
   shiftStartHour: number // e.g. 7 for 07:00
-  shiftEndHour: number   // e.g. 24 for 00:00 midnight
+  shiftEndHour: number // e.g. 24 for 00:00 midnight
   enableRamadanHours: boolean
   enablePrayerTimePauses: boolean
 
@@ -99,7 +102,7 @@ export async function getPlatformIAMPolicy(): Promise<PlatformIAMPolicy> {
     })
 
     if (setting && setting.value) {
-      const parsed = JSON.parse(setting.value)
+      const parsed = JSON.parse(setting.value) as Partial<PlatformIAMPolicy>
       return { ...DEFAULT_IAM_POLICY, ...parsed }
     }
   } catch {
@@ -109,7 +112,9 @@ export async function getPlatformIAMPolicy(): Promise<PlatformIAMPolicy> {
   return DEFAULT_IAM_POLICY
 }
 
-export async function updatePlatformIAMPolicy(newPolicy: Partial<PlatformIAMPolicy>): Promise<PlatformIAMPolicy> {
+export async function updatePlatformIAMPolicy(
+  newPolicy: Partial<PlatformIAMPolicy>
+): Promise<PlatformIAMPolicy> {
   const current = await getPlatformIAMPolicy()
   const updated: PlatformIAMPolicy = { ...current, ...newPolicy }
 
@@ -138,7 +143,9 @@ export async function updatePlatformIAMPolicy(newPolicy: Partial<PlatformIAMPoli
 /**
  * Validates a plaintext password against the active IAM password rules
  */
-export async function validatePasswordIAMRules(password: string): Promise<{ valid: boolean; errors: string[] }> {
+export async function validatePasswordIAMRules(
+  password: string
+): Promise<{ valid: boolean; errors: string[] }> {
   const policy = await getPlatformIAMPolicy()
   const errors: string[] = []
 
@@ -164,6 +171,13 @@ export async function validatePasswordIAMRules(password: string): Promise<{ vali
   }
 }
 
+interface IAMGateOrg {
+  country?: string | null
+  currency?: string | null
+  state?: string | null
+  city?: string | null
+}
+
 /**
  * Sovereign Geopolitical and IAM Security Gate Evaluation
  */
@@ -176,8 +190,12 @@ export async function evaluateGeopoliticalIAMGate({
   user: {
     id: string
     email: string
-    organization?: { country?: string | null; state?: string | null; city?: string | null } | null
-    branch?: { state?: string | null; city?: string | null } | null
+    organization?: IAMGateOrg | null
+    branch?: {
+      state?: string | null
+      city?: string | null
+      organization?: IAMGateOrg | null
+    } | null
   }
   ipAddress?: string
   clientTimezone?: string
@@ -201,9 +219,11 @@ export async function evaluateGeopoliticalIAMGate({
     }
   }
 
-  const registeredCountry = (user.organization?.country || 'SA').toUpperCase() as TerritoryCode
-  const registeredState = user.branch?.state || user.organization?.state || ''
-  const registeredCity = user.branch?.city || user.organization?.city || ''
+  // organizations.country is a name ("Sultanate of Oman"); the policy holds codes ("OM").
+  const organization = user.organization ?? user.branch?.organization
+  const registeredCountry: TerritoryCode | null = organizationCountryCode(organization)
+  const registeredState = user.branch?.state || organization?.state || ''
+  const registeredCity = user.branch?.city || organization?.city || ''
 
   // Resolve active zone from client context
   const resolvedZone = resolveGeoZone(
@@ -216,7 +236,8 @@ export async function evaluateGeopoliticalIAMGate({
 
   // 1. Cross-Border Sovereign Geofencing Gate
   let crossBorderViolation = false
-  if (policy.geoFencingEnforced && policy.blockCrossBorderLogins) {
+  // An unknown country is a data gap, not a violation: do not lock the shop out for it.
+  if (registeredCountry && policy.geoFencingEnforced && policy.blockCrossBorderLogins) {
     const territoryDef = getTerritory(registeredCountry)
     if (!policy.allowedTerritories.includes(registeredCountry)) {
       crossBorderViolation = true
@@ -232,7 +253,7 @@ export async function evaluateGeopoliticalIAMGate({
 
   // 2. Dispensary Operating Hours Shift Gate
   let afterHoursViolation = false
-  if (!policy.allowDispensaryAfterHours) {
+  if (registeredCountry && !policy.allowDispensaryAfterHours) {
     const tz = getTerritory(registeredCountry).timezone
     try {
       const localTimeString = new Date().toLocaleTimeString('en-US', {

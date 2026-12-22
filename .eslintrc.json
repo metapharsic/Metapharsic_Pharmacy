@@ -45,5 +45,11 @@
     "prefer-const": "error",
     "no-var": "error"
   },
+  "overrides": [
+    {
+      "files": ["**/*.test.ts", "**/__tests__/**/*.ts"],
+      "parserOptions": { "project": "./tsconfig.eslint.json" }
+    }
+  ],
   "ignorePatterns": ["node_modules/", ".next/", "dist/", "*.js"]
 }

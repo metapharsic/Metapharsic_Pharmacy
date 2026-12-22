@@ -1,7 +1,10 @@
 import crypto from 'crypto'
-import prisma from '@/lib/db/prisma'
+
 import { sendEmail } from '@/lib/auth/email-service'
+import prisma from '@/lib/db/prisma'
 import { WhatsAppService } from '@/lib/whatsapp/whatsapp-service'
+
+import { changeTenantSubscription } from './tenant-subscription-service'
 
 export interface OrganizationSubscriptionInfo {
   id: string
@@ -62,7 +65,8 @@ export async function getOrganizationSubscriptions(): Promise<OrganizationSubscr
     const settingsMap = new Map(org.settings.map((s) => [s.key, s.value]))
 
     // Find owner or first admin
-    const owner = org.users.find((u) => u.userRoles.some((r) => r.role.name === 'owner')) || org.users[0]
+    const owner =
+      org.users.find((u) => u.userRoles.some((r) => r.role.name === 'owner')) || org.users[0]
 
     let expiresAt: Date
     if (org.subscriptionExpiresAt) {
@@ -116,7 +120,11 @@ export async function getOrganizationSubscriptions(): Promise<OrganizationSubscr
 /**
  * Superadmin action: Generate a new License Key for an Organization
  */
-export async function assignNewLicenseKey(organizationId: string, durationDays: number = 30) {
+export async function assignNewLicenseKey(
+  organizationId: string,
+  durationDays: number = 30,
+  actorId: string | null = null
+) {
   const org = await prisma.organization.findUnique({
     where: { id: organizationId },
     include: { users: true },
@@ -126,17 +134,14 @@ export async function assignNewLicenseKey(organizationId: string, durationDays: 
 
   const licenseKey = generateLicenseCode()
   const issuedAt = new Date()
-  const currentExpiry = org.subscriptionExpiresAt && org.subscriptionExpiresAt > issuedAt ? org.subscriptionExpiresAt : issuedAt
-  const newExpiry = new Date(currentExpiry.getTime() + durationDays * 24 * 60 * 60 * 1000)
 
-  // 1. Update Organization subscription
-  await prisma.organization.update({
-    where: { id: organizationId },
-    data: {
-      subscriptionExpiresAt: newExpiry,
-      status: 'ACTIVE',
-    },
-  })
+  // 1. Extend the shop, its app subscription and its onboarding case together
+  const updated = await changeTenantSubscription(
+    organizationId,
+    { extendDays: durationDays, paid: true },
+    actorId
+  )
+  const newExpiry = updated.subscriptionExpiresAt ?? issuedAt
 
   // 2. Persist in OrganizationSettings
   await Promise.all([
@@ -179,6 +184,7 @@ export async function assignNewLicenseKey(organizationId: string, durationDays: 
   return {
     licenseKey,
     expiresAt: newExpiry.toISOString(),
+    suspended: updated.status === 'SUSPENDED',
   }
 }
 
@@ -191,8 +197,16 @@ export async function completePaymentAndAutoRenewLicense(params: {
   durationDays?: number
   paymentReference?: string
   paymentMethod?: string
+  actorId?: string | null
 }) {
-  const { organizationId, amount, durationDays = 30, paymentReference = `PAY-${Date.now()}`, paymentMethod = 'UPI / NetBanking' } = params
+  const {
+    organizationId,
+    amount,
+    durationDays = 30,
+    paymentReference = `PAY-${Date.now()}`,
+    paymentMethod = 'UPI / NetBanking',
+    actorId = null,
+  } = params
 
   const org = await prisma.organization.findUnique({
     where: { id: organizationId },
@@ -203,17 +217,14 @@ export async function completePaymentAndAutoRenewLicense(params: {
 
   const licenseKey = generateLicenseCode()
   const issuedAt = new Date()
-  const currentExpiry = org.subscriptionExpiresAt && org.subscriptionExpiresAt > issuedAt ? org.subscriptionExpiresAt : issuedAt
-  const newExpiry = new Date(currentExpiry.getTime() + durationDays * 24 * 60 * 60 * 1000)
 
-  // 1. Update Organization
-  await prisma.organization.update({
-    where: { id: organizationId },
-    data: {
-      subscriptionExpiresAt: newExpiry,
-      status: 'ACTIVE',
-    },
-  })
+  // 1. Extend the shop, its app subscription and its onboarding case together
+  const updated = await changeTenantSubscription(
+    organizationId,
+    { extendDays: durationDays, paid: true },
+    actorId
+  )
+  const newExpiry = updated.subscriptionExpiresAt ?? issuedAt
 
   // 2. Persist license settings
   await Promise.all([
@@ -303,6 +314,7 @@ export async function completePaymentAndAutoRenewLicense(params: {
     success: true,
     licenseKey,
     expiresAt: newExpiry.toISOString(),
+    suspended: updated.status === 'SUSPENDED',
   }
 }
 

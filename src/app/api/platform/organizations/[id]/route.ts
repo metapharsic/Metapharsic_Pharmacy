@@ -1,10 +1,14 @@
+import bcrypt from 'bcryptjs'
 import type { NextRequest } from 'next/server'
 import { NextResponse } from 'next/server'
 import { z } from 'zod'
-import bcrypt from 'bcryptjs'
 
 import { requireSuperAdmin } from '@/lib/auth/auth-helpers'
 import prisma from '@/lib/db/prisma'
+import {
+  changeTenantSubscription,
+  TenantClosedError,
+} from '@/lib/platform/tenant-subscription-service'
 
 const patchOrgSchema = z.object({
   status: z.enum(['ACTIVE', 'SUSPENDED', 'EXPIRED']).optional(),
@@ -61,8 +65,6 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
     }
 
     const updateData: Record<string, unknown> = {}
-    if (input.status) updateData.status = input.status
-    if (input.subscriptionPlan) updateData.subscriptionPlan = input.subscriptionPlan
     if (input.maxBranches !== undefined) updateData.maxBranches = input.maxBranches
     if (input.maxUsers !== undefined) updateData.maxUsers = input.maxUsers
     if (input.name) updateData.name = input.name.trim()
@@ -106,23 +108,18 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
       }
     }
 
-    if (input.subscriptionExpiresAt) {
-      updateData.subscriptionExpiresAt = new Date(input.subscriptionExpiresAt)
-    } else if (input.extendDays) {
-      const currentExpiry = existing.subscriptionExpiresAt && existing.subscriptionExpiresAt > new Date()
-        ? existing.subscriptionExpiresAt
-        : new Date()
-      updateData.subscriptionExpiresAt = new Date(currentExpiry.getTime() + input.extendDays * 24 * 3600 * 1000)
-      if (existing.status === 'EXPIRED') {
-        updateData.status = 'ACTIVE'
-      }
-    }
-
-    // 1. Update Organization
-    const updated = await prisma.organization.update({
-      where: { id: params.id },
-      data: updateData,
-    })
+    // 1. Update Organization, with its app subscription and onboarding case
+    const updated = await changeTenantSubscription(
+      params.id,
+      {
+        status: input.status,
+        subscriptionPlan: input.subscriptionPlan,
+        expiresAt: input.subscriptionExpiresAt ? new Date(input.subscriptionExpiresAt) : undefined,
+        extendDays: input.extendDays,
+        data: updateData,
+      },
+      superAdmin.id
+    )
 
     // 2. Synchronize Head Office Branch Details
     const branchUpdate: Record<string, unknown> = {}
@@ -231,6 +228,9 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
           userId: superAdmin.id,
           newData: {
             ...updateData,
+            status: updated.status,
+            subscriptionPlan: updated.subscriptionPlan,
+            subscriptionExpiresAt: updated.subscriptionExpiresAt,
             zone: input.zone,
             adminUserId: targetUser?.id,
             adminEmail: targetUser?.email,
@@ -249,12 +249,22 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
   } catch (err) {
     if (err instanceof z.ZodError) {
       return NextResponse.json(
-        { success: false, error: { code: 'VALIDATION', message: err.errors[0]?.message || 'Invalid input' } },
+        {
+          success: false,
+          error: { code: 'VALIDATION', message: err.errors[0]?.message || 'Invalid input' },
+        },
         { status: 400 }
       )
     }
     const message = err instanceof Error ? err.message : 'Unknown error'
-    const status = message === 'Unauthorized' ? 401 : message.startsWith('Forbidden') ? 403 : 500
+    const status =
+      message === 'Unauthorized'
+        ? 401
+        : message.startsWith('Forbidden')
+          ? 403
+          : err instanceof TenantClosedError
+            ? 409
+            : 500
     return NextResponse.json({ success: false, error: { code: 'ERROR', message } }, { status })
   }
 }

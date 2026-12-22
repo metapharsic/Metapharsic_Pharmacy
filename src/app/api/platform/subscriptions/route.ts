@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+
 import { requireSuperAdmin } from '@/lib/auth/auth-helpers'
 import {
   getOrganizationSubscriptions,
@@ -6,6 +7,9 @@ import {
   completePaymentAndAutoRenewLicense,
   sendSubscriptionExpiryNotice,
 } from '@/lib/platform/platform-licensing-service'
+import { TenantClosedError } from '@/lib/platform/tenant-subscription-service'
+
+const STILL_SUSPENDED = ' The shop is still suspended. Activate it in the Shops tab.'
 
 export async function GET() {
   try {
@@ -17,14 +21,15 @@ export async function GET() {
       success: true,
       subscriptions,
     })
-  } catch (error: any) {
-    const isAuth = error?.message === 'Unauthorized'
-    const isForbidden = error?.message?.includes('Forbidden') || error?.message?.includes('privilege')
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : ''
+    const isAuth = message === 'Unauthorized'
+    const isForbidden = message.includes('Forbidden') || message.includes('privilege')
 
     return NextResponse.json(
       {
         success: false,
-        error: error?.message || 'Failed to fetch subscriptions',
+        error: message || 'Failed to fetch subscriptions',
       },
       { status: isAuth ? 401 : isForbidden ? 403 : 500 }
     )
@@ -33,8 +38,15 @@ export async function GET() {
 
 export async function POST(req: Request) {
   try {
-    await requireSuperAdmin()
-    const body = await req.json()
+    const superAdmin = await requireSuperAdmin()
+    const body = (await req.json()) as {
+      action?: string
+      organizationId?: string
+      amount?: number | string
+      durationDays?: number | string
+      paymentReference?: string
+      paymentMethod?: string
+    }
     const { action, organizationId } = body
 
     if (!organizationId) {
@@ -46,10 +58,10 @@ export async function POST(req: Request) {
     // ─────────────────────────────────────────────────────────────
     if (action === 'generate-license') {
       const { durationDays = 30 } = body
-      const res = await assignNewLicenseKey(organizationId, Number(durationDays))
+      const res = await assignNewLicenseKey(organizationId, Number(durationDays), superAdmin.id)
       return NextResponse.json({
         success: true,
-        message: `New license key generated: ${res.licenseKey}`,
+        message: `New license key generated: ${res.licenseKey}.${res.suspended ? STILL_SUSPENDED : ''}`,
         ...res,
       })
     }
@@ -65,10 +77,11 @@ export async function POST(req: Request) {
         durationDays: Number(durationDays),
         paymentReference,
         paymentMethod,
+        actorId: superAdmin.id,
       })
       return NextResponse.json({
         ...res,
-        message: `Payment registered and license automatically renewed with key: ${res.licenseKey}`,
+        message: `Payment registered and license automatically renewed with key: ${res.licenseKey}.${res.suspended ? STILL_SUSPENDED : ''}`,
       })
     }
 
@@ -81,16 +94,17 @@ export async function POST(req: Request) {
     }
 
     return NextResponse.json({ error: 'Invalid action' }, { status: 400 })
-  } catch (error: any) {
-    const isAuth = error?.message === 'Unauthorized'
-    const isForbidden = error?.message?.includes('Forbidden') || error?.message?.includes('privilege')
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : ''
+    const isAuth = message === 'Unauthorized'
+    const isForbidden = message.includes('Forbidden') || message.includes('privilege')
 
     return NextResponse.json(
       {
         success: false,
-        error: error?.message || 'Subscription operation failed',
+        error: message || 'Subscription operation failed',
       },
-      { status: isAuth ? 401 : isForbidden ? 403 : 500 }
+      { status: isAuth ? 401 : isForbidden ? 403 : error instanceof TenantClosedError ? 409 : 500 }
     )
   }
 }
