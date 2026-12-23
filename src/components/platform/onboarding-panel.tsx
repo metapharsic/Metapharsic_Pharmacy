@@ -136,8 +136,24 @@ class ApiError extends Error {
   }
 }
 
+interface OnboardedShop {
+  id: string
+  code: string
+  name: string
+  country?: string | null
+  status: string
+  createdAt: string
+}
+
+interface OnboardingPanelProps {
+  /** Every shop on the platform, also those made with the direct "Onboard Chemist Shop" form, which makes no case */
+  shops: OnboardedShop[]
+  shopsLoading: boolean
+  onOpenShop: (shop: OnboardedShop) => void
+}
+
 /** Owner console: chemist onboarding queue and case workflow (Phase 3, workbook §4.2). */
-export function OnboardingPanel() {
+export function OnboardingPanel({ shops, shopsLoading, onOpenShop }: OnboardingPanelProps) {
   const toast = useToast()
   const [country, setCountry] = useState('')
   const [status, setStatus] = useState('')
@@ -574,13 +590,60 @@ export function OnboardingPanel() {
                 {!rows.length && (
                   <tr>
                     <td colSpan={7} className="py-6 text-center text-muted-foreground">
-                      {loading ? 'Loading…' : 'No onboarding cases yet.'}
+                      {loading ? 'Loading…' : 'No applications here. Shops already onboarded are listed below.'}
                     </td>
                   </tr>
                 )}
               </tbody>
             </table>
           </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Shops already onboarded ({shops.length})</CardTitle>
+        </CardHeader>
+        <CardContent className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead className="text-left text-xs text-muted-foreground">
+              <tr>
+                <th className="py-2">Pharmacy</th>
+                <th>Country</th>
+                <th>Status</th>
+                <th>Onboarded</th>
+                <th>
+                  <span className="sr-only">Open</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {shops.map((shop) => (
+                <tr key={shop.id} className="border-t">
+                  <td className="py-2">
+                    {shop.name} <span className="text-xs text-muted-foreground">({shop.code})</span>
+                  </td>
+                  <td>{shop.country || '—'}</td>
+                  <td>
+                    <StatusBadge s={shop.status} />
+                  </td>
+                  <td className="text-xs">{day(shop.createdAt)}</td>
+                  <td className="text-right">
+                    <Button size="sm" variant="outline" onClick={() => onOpenShop(shop)}>
+                      Open shop
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+              {!shops.length && (
+                <tr>
+                  <td colSpan={5} className="py-6 text-center text-muted-foreground">
+                    {shopsLoading ? 'Loading…' : 'No shops yet.'}
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
         </CardContent>
       </Card>
 

@@ -504,3 +504,11 @@ Same rule as the bill scan, for the strip scanner (Products, Stock count) and th
 - One reader now: `pharma-ocr-engine.ts`. The copies in the web worker are gone.
 - **Photo without Gemini** no longer hangs (tesseract worker path).
 - **Tests:** `no-invented-strip-data.test.ts`, `scan-routes.test.ts`, `scan-dispense-route.test.ts`. No real Gemini call was made.
+
+### SuperAdmin shop list and country safety (Dec 23, 2026) — **CODE READY, NOT ON LIVE**
+
+- **Onboarding tab** also lists shops already onboarded, with an "Open shop" button. Before, it showed only applications, so shops made with "Onboard Chemist Shop" looked missing.
+- **"Provision Main Store"** works only on the shop with code `DEFAULT`, and the button is hidden without one. Before, it took the oldest customer shop and rewrote its country, currency, timezone and tax settings. On live this moved an Indian shop to Oman.
+- **Create staff:** the shop list is filled again (it read the wrong field, so every new staff member got a new shop). Staff added to an existing shop never change that shop's country, currency or tax.
+- Search on the shops tab no longer crashes when a shop has no code.
+- **Tests:** `provision-main-dispensary.test.ts`, `onboarding-safety.integration.test.ts`.

@@ -829,6 +829,13 @@ export function getTerritoryGeoZoneName(code: TerritoryCode): string {
   }
 }
 
+export class MainOrganizationMissingError extends Error {
+  constructor() {
+    super('This platform has no main dispensary (store code DEFAULT). No shop was changed.')
+    this.name = 'MainOrganizationMissingError'
+  }
+}
+
 /**
  * Provisions "the main" Organization & Branch (PharmaCare Medical Store / Main Branch)
  * to a designated sovereign geopolitical territory with the complete 5-phase pipeline.
@@ -838,20 +845,15 @@ export async function provisionMainDispensary(
   privateCloudVpcId?: string
 ): Promise<SovereignProvisioningReport> {
   // 1. Find main organization (code 'DEFAULT' or slug 'default' or id 'default-org')
-  let mainOrg = await prisma.organization.findFirst({
+  // Never fall back to another shop: this rewrites country, currency, timezone and tax settings.
+  const mainOrg = await prisma.organization.findFirst({
     where: {
       OR: [{ code: 'DEFAULT' }, { slug: 'default' }, { id: 'default-org' }],
     },
   })
 
   if (!mainOrg) {
-    mainOrg = await prisma.organization.findFirst({
-      orderBy: { createdAt: 'asc' },
-    })
-  }
-
-  if (!mainOrg) {
-    throw new Error('No main organization found on the platform.')
+    throw new MainOrganizationMissingError()
   }
 
   // 2. Find main branch

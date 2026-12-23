@@ -183,6 +183,9 @@ export function UserGovernancePanel() {
   })
 
   // Provision Main Dispensary Dialog State
+  // Without a real main organization the button would have nothing safe to act on
+  const hasMainOrg = orgList.some((o) => o.code === 'DEFAULT' || o.id === 'default-org')
+  const staffForExistingShop = Boolean(createForm.organizationId && createForm.organizationId !== 'NEW_ENTITY')
   const [provisionMainOpen, setProvisionMainOpen] = useState(false)
   const [provisionMainTerritory, setProvisionMainTerritory] = useState<TerritoryCode>('SA')
   const [provisionMainVpc, setProvisionMainVpc] = useState('vpc-sa-sovereign-pod-999-prod')
@@ -228,8 +231,8 @@ export function UserGovernancePanel() {
     try {
       const res = await fetch('/api/platform/organizations')
       const json = await res.json()
-      if (json.organizations && Array.isArray(json.organizations)) {
-        setOrgList(json.organizations)
+      if (Array.isArray(json.data)) {
+        setOrgList(json.data)
       }
     } catch {
       // Non-blocking fallback
@@ -787,10 +790,12 @@ export function UserGovernancePanel() {
                 <span>{provisioningAll ? 'Provisioning All...' : '⚡ Auto-Provision All Admins'}</span>
               </Button>
 
-              <Button onClick={() => setProvisionMainOpen(true)} variant="outline" size="sm" className="h-8 text-xs gap-1.5 border-amber-500/40 text-amber-700 dark:text-amber-400 bg-amber-50/20 hover:bg-amber-50/50">
-                <Building2 className="h-3.5 w-3.5 text-amber-600" />
-                <span>🏛️ Provision Main Store</span>
-              </Button>
+              {hasMainOrg && (
+                <Button onClick={() => setProvisionMainOpen(true)} variant="outline" size="sm" className="h-8 text-xs gap-1.5 border-amber-500/40 text-amber-700 dark:text-amber-400 bg-amber-50/20 hover:bg-amber-50/50">
+                  <Building2 className="h-3.5 w-3.5 text-amber-600" />
+                  <span>🏛️ Provision Main Store</span>
+                </Button>
+              )}
 
               <Button onClick={() => setCreateUserOpen(true)} size="sm" className="h-8 text-xs gap-1.5 bg-emerald-600 hover:bg-emerald-500 text-white shadow-xs font-semibold">
                 <UserPlus className="h-3.5 w-3.5" />
@@ -1461,7 +1466,14 @@ export function UserGovernancePanel() {
               </div>
             )}
 
-            {/* Sovereign Territory & VPC Node */}
+            {staffForExistingShop && (
+              <p className="text-[11px] text-muted-foreground">
+                Country, currency and tax stay as the shop already has them.
+              </p>
+            )}
+
+            {/* Sovereign Territory & VPC Node (new shop only) */}
+            {!staffForExistingShop && (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
                 <Label htmlFor="create-terr" className="text-xs font-semibold text-emerald-700 dark:text-emerald-400">
@@ -1506,6 +1518,7 @@ export function UserGovernancePanel() {
                 </Select>
               </div>
             </div>
+            )}
 
             {/* Sovereign IAM Role Selection */}
             <div className="space-y-1.5">
@@ -1543,6 +1556,7 @@ export function UserGovernancePanel() {
             </div>
 
             {/* 5-Phase Auto-Provisioning Callout */}
+            {!staffForExistingShop && (
             <div className="rounded-lg border border-emerald-500/30 bg-emerald-50/30 dark:bg-emerald-950/20 p-3 space-y-2">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
@@ -1558,6 +1572,7 @@ export function UserGovernancePanel() {
                 Atomically provisions: <strong>[1]</strong> 14+ Bilingual Arabic/English Formularies, <strong>[2]</strong> Active In-Country Batches &amp; Racks, <strong>[3]</strong> ZATCA Phase 2 / ODP Tax Regime &amp; Local Currency, <strong>[4]</strong> IAM &amp; Sovereign Matrix, and <strong>[5]</strong> Private Cloud VPC Pod residency lock.
               </p>
             </div>
+            )}
 
             {/* Security Toggles */}
             <div className="grid grid-cols-2 gap-3 pt-1">

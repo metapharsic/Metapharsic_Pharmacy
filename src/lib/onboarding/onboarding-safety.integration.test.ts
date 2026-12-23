@@ -83,6 +83,20 @@ d('onboarding safety', () => {
     expect(await vaultRows()).toBe(0)
   }, 60000)
 
+  it('adding staff to an existing shop never moves the shop to another country', async () => {
+    const org = await makeOrg('ST', 'India', 'INR')
+    await prisma.branch.create({ data: { organizationId: org.id, name: 'Main', code: `${TAG}S1`, state: 'Telangana', isHeadOffice: true } })
+    const res = await post({
+      action: 'create-and-provision', name: 'New Staff', email: mail('newstaff'), password: PASSWORD,
+      organizationId: org.id, territoryCode: 'OM', assignedPrivateNode: 'OM', roleNames: ['owner'], autoProvision5Phases: true,
+    })
+    expect(res.status).toBe(200)
+    expect((await res.json()).user).toMatchObject({ territories: ['IN'], assignedPrivateNode: 'IN' })
+    expect(await prisma.organization.findUniqueOrThrow({ where: { id: org.id } })).toMatchObject({ country: 'India', currency: 'INR' })
+    expect(await prisma.branch.findFirstOrThrow({ where: { organizationId: org.id } })).toMatchObject({ state: 'Telangana' })
+    expect(await prisma.organizationSetting.count({ where: { organizationId: org.id } })).toBe(0)
+  }, 60000)
+
   it('taxes extra branches and entity-less branches in the shop country', async () => {
     const org = await makeOrg('BR', 'Sultanate of Oman', 'OMR')
     const bare = await prisma.branch.create({ data: { organizationId: org.id, name: 'Bare', code: `${TAG}B0` } })

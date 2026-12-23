@@ -623,7 +623,7 @@ export default function PlatformSuperAdminPage() {
       const matchesSearch =
         !searchTerm ||
         org.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        org.code.toLowerCase().includes(searchTerm.toLowerCase()) ||
+        (org.code || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
         (org.ownerUser?.email || '').toLowerCase().includes(searchTerm.toLowerCase())
       const matchesStatus = statusFilter === 'ALL' || org.status === statusFilter
       const hs = org.healthScorecard
@@ -1206,7 +1206,18 @@ export default function PlatformSuperAdminPage() {
       )}
 
       {/* ─── TAB: CHEMIST ONBOARDING (Phase 3) ─── */}
-      {activeTab === 'onboarding' && <OnboardingPanel />}
+      {activeTab === 'onboarding' && (
+        <OnboardingPanel
+          shops={orgs}
+          shopsLoading={loading}
+          onOpenShop={(shop) => {
+            setSearchTerm(shop.code || shop.name)
+            setStatusFilter('ALL')
+            setScorecardFilter('ALL')
+            setActiveTab('shops')
+          }}
+        />
+      )}
 
       {/* ─── TAB: SERVICES ON/OFF PER COUNTRY, SHOP AND AREA ─── */}
       {activeTab === 'services' && <ServicesPanel initialShopId={servicesShopId} />}

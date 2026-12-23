@@ -4,12 +4,14 @@ import prisma from '@/lib/db/prisma'
 import { requireSuperAdmin } from '@/lib/auth/auth-helpers'
 import { generateTotpSecret } from '@/lib/auth/totp-service'
 import {
+  MainOrganizationMissingError,
   provisionMainDispensary,
   provisionSovereignTenant,
   getTerritoryGeoZoneName,
 } from '@/lib/cloud/sovereign-tenant-provisioner'
 import { ensureTenantSaasRecords } from '@/lib/onboarding/tenant-saas-records'
 import { toSaasPlanCode } from '@/lib/organization/org-service'
+import { resolveTenantTerritory } from '@/lib/territory/tenant-territory'
 import { TerritoryCode, TERRITORIES } from '@/lib/territory/territory-config'
 
 // System roles mapping for auto-provisioning
@@ -160,7 +162,15 @@ export async function POST(req: Request) {
       const territoryCode: TerritoryCode = (body.territoryCode as TerritoryCode) || 'SA'
       const privateCloudVpcId = body.privateCloudVpcId
 
-      const report = await provisionMainDispensary(territoryCode, privateCloudVpcId)
+      let report
+      try {
+        report = await provisionMainDispensary(territoryCode, privateCloudVpcId)
+      } catch (error) {
+        if (error instanceof MainOrganizationMissingError) {
+          return NextResponse.json({ success: false, error: error.message }, { status: 409 })
+        }
+        throw error
+      }
 
       return NextResponse.json({
         success: true,
@@ -206,7 +216,7 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: `User with email "${cleanEmail}" already exists` }, { status: 400 })
       }
 
-      const terrCode = (territoryCode as TerritoryCode) || 'SA'
+      let terrCode = (territoryCode as TerritoryCode) || 'SA'
       const terr = TERRITORIES[terrCode] || TERRITORIES.SA
 
       // Determine organization and branch
@@ -300,6 +310,8 @@ export async function POST(req: Request) {
           return NextResponse.json({ error: `Selected pharmacy organization does not exist` }, { status: 400 })
         }
         targetOrgId = existingOrg.id
+        // Adding staff never moves a shop to another country: the shop decides, not the form
+        terrCode = await resolveTenantTerritory({ organizationId: existingOrg.id })
         if (!targetBranchId) {
           targetBranchId = existingOrg.branches[0]?.id || null
         }
@@ -364,7 +376,7 @@ export async function POST(req: Request) {
       // Store sovereign territory matrix in SystemSetting
       const govPayload = {
         territories: [terrCode],
-        assignedPrivateNode: assignedPrivateNode || terrCode,
+        assignedPrivateNode: shouldProvisionNewEntity ? assignedPrivateNode || terrCode : terrCode,
         ipRestrictionEnabled: Boolean(ipRestrictionEnabled),
         assignedBy: adminUser.email,
         assignedAt: new Date().toISOString(),
@@ -390,9 +402,9 @@ export async function POST(req: Request) {
         },
       })
 
-      // Execute 5-Phase sovereign pipeline if requested and targetOrgId exists
+      // Execute 5-Phase sovereign pipeline for a NEW shop only: it rewrites country, currency and tax
       let sovereignReport = null
-      if (autoProvision5Phases && targetOrgId && targetBranchId) {
+      if (shouldProvisionNewEntity && autoProvision5Phases && targetOrgId && targetBranchId) {
         const orgRecord = await prisma.organization.findUnique({ where: { id: targetOrgId } })
         if (orgRecord) {
           sovereignReport = await provisionSovereignTenant({
@@ -419,7 +431,7 @@ export async function POST(req: Request) {
             userName: newUser.name,
             userEmail: newUser.email,
             territoryCode: terrCode,
-            assignedPrivateNode,
+            assignedPrivateNode: govPayload.assignedPrivateNode,
             roles: targetRoleNames,
             organizationId: targetOrgId,
             autoProvisioned5Phases: Boolean(sovereignReport),
@@ -431,7 +443,7 @@ export async function POST(req: Request) {
 
       return NextResponse.json({
         success: true,
-        message: `Sovereign personnel ${newUser.name} (${newUser.email}) created and linked to ${terrCode} 5-phase sovereign cloud.`,
+        message: `Sovereign personnel ${newUser.name} (${newUser.email}) created in ${terrCode}.`,
         user: {
           id: newUser.id,
           name: newUser.name,
