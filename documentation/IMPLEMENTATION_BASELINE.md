@@ -482,7 +482,7 @@ SuperAdmin picks which services each chemist gets: `/platform` → **Services On
 - **Deployed:** only the new table, column and STEP D of `prisma/rls/tenant-rls.sql` were run by hand as postgres, then grant, build, restart. `db push` and `db:sync-saas` were not run. The on/off screen was not clicked on live yet.
 - **Verified (Dec 22, 2026):** 9 tests on real PostgreSQL (zone / territory / region, country default, law locks, tenant lock, onboarding). Real browser: 40 pages with all on, all off, all on again; menu and pages the same as at the start. A bill made with everything off has the same total and tax.
 
-### Bill scan: no made-up data (Dec 23, 2026) — **CODE READY, NOT ON LIVE**
+### Bill scan: no made-up data (Dec 23, 2026) — **ON LIVE (a0ac57d)**
 
 Owner decision 23 Dec 2026: keep the Gemini key for bill scan, and stop the made-up bill.
 
