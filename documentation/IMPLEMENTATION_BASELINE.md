@@ -491,3 +491,16 @@ Owner decision 23 Dec 2026: keep the Gemini key for bill scan, and stop the made
 - **Auto-save to stock** only when every value was read, rate is not above MRP, and the lines match the printed total within 2.00 (`src/lib/scanner/bill-check.ts`). Otherwise the answer carries `needsReview`.
 - **Also fixed:** strength cut from the name (TELMA 40 became TELMA), 0 % GST turned into 12 %, CSV and Excel expiry dates, counter camera showing sample medicines when it recognised nothing.
 - **Tests:** `no-invented-bill-data.test.ts`, `scan-routes.test.ts`. Gemini answers are simulated; no real Gemini call was made.
+
+### Strip scan: no made-up data (Dec 23, 2026) — **CODE READY, NOT ON LIVE**
+
+Same rule as the bill scan, for the strip scanner (Products, Stock count) and the counter strip scanner (POS, F9).
+
+- **Not read means empty.** Before, a missing batch became `BT-<time>`, expiry became 31 Dec two years ahead, MRP 100, cost 65-72 % of MRP, quantity 10. The manufacturing date could also be taken as expiry.
+- **Saving to stock** needs name, batch, expiry, MRP, purchase price, tablets per strip, quantity, and drug schedule for a new medicine (`src/lib/scanner/strip-check.ts`, checked again in `/api/inventory/scan/commit`).
+- **Right medicine:** stock goes to an existing medicine only on same barcode, same name, or same brand plus same batch. Before, a same-salt or same-first-word match was enough (DOLO 650 onto DOLO 500).
+- **Counter strip scan** bills only a medicine and batch that are in stock, with the saved expiry. Before, `/api/pos/scan-dispense` created the medicine and a batch of 50.
+- **Camera not available** shows an error. Before, it switched to a simulator that returned Augmentin 625. Samples stay for trying, and can never be saved or billed.
+- One reader now: `pharma-ocr-engine.ts`. The copies in the web worker are gone.
+- **Photo without Gemini** no longer hangs (tesseract worker path).
+- **Tests:** `no-invented-strip-data.test.ts`, `scan-routes.test.ts`, `scan-dispense-route.test.ts`. No real Gemini call was made.

@@ -1,3 +1,5 @@
+import path from 'path'
+
 import type { NextRequest } from 'next/server'
 import { NextResponse } from 'next/server'
 import sharp from 'sharp'
@@ -6,8 +8,9 @@ import { createWorker } from 'tesseract.js'
 import { requirePermission } from '@/lib/auth/auth-helpers'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { analyzeScannedStrip } from '@/lib/scanner/auto-inventory-service'
-import { processPharmaOcrText } from '@/lib/scanner/pharma-ocr-engine'
+import { parsePharmaDate, processPharmaOcrText } from '@/lib/scanner/pharma-ocr-engine'
 import type { PackagingSurfaceType } from '@/lib/scanner/strip-scanner-types'
+import { generateStripSku } from '@/lib/scanner/workers/pharma-scanner.worker'
 import { withService } from '@/lib/services/with-service'
 
 // Cached server-side Tesseract worker for high-speed local fallback
@@ -25,7 +28,13 @@ async function getServerOcrWorker() {
 
   workerInitializing = true
   try {
-    const worker = await createWorker('eng')
+    // The bundled build has no worker script at tesseract's default path, and then this never returns
+    const worker = await createWorker('eng', 1, {
+      workerPath: path.join(
+        process.cwd(),
+        'node_modules/tesseract.js/src/worker-script/node/index.js'
+      ),
+    })
     cachedServerWorker = worker
     return worker
   } finally {
@@ -65,17 +74,18 @@ async function extractPharmaFieldsViaGemini(imageBuffer: Buffer): Promise<Gemini
   const prompt = `You are a high-precision pharmaceutical vision inspector.
 Examine this medicine packaging strip or carton carefully.
 Read all printed and stamped/debossed ink on the strip directly (including dot-matrix debossing, red medicine stripes, batch codes, and price).
+If a value is not printed, or you cannot read every character of it, return null for it. Never guess and never use the example values below.
 Extract the medicine details strictly as valid JSON with no markdown wrapping:
 {
   "brandName": "Exact brand name on strip (e.g. Betamox-CV, Augmentin 625 Duo, Dolo 650)",
   "genericComposition": "Salt composition with strength (e.g. Amoxicillin & Potassium Clavulanate Tablets IP)",
-  "batchNumber": "Batch or Lot number",
+  "batchNumber": "Batch or Lot number, or null",
   "manufacturingDate": "YYYY-MM-DD or MM/YYYY or null",
-  "expiryDate": "YYYY-MM-DD or MM/YYYY",
-  "mrp": 204.50,
-  "tabsPerStrip": 10,
-  "drugSchedule": "H1" or "H" or "NONE",
-  "manufacturer": "Company name if visible"
+  "expiryDate": "YYYY-MM-DD or MM/YYYY or null",
+  "mrp": number or null,
+  "tabsPerStrip": number or null,
+  "drugSchedule": "H1" or "H" or "X" or "NONE",
+  "manufacturer": "Company name or null"
 }`
 
   try {
@@ -103,28 +113,9 @@ Extract the medicine details strictly as valid JSON with no markdown wrapping:
     const cleaned = textOut.replace(/```json/gi, '').replace(/```/g, '').trim()
     const parsed = JSON.parse(cleaned) as GeminiPharmaFields
 
-    // Format dates to ISO
-    if (parsed.expiryDate && parsed.expiryDate.includes('/')) {
-      const parts = parsed.expiryDate.split('/')
-      if (parts.length === 2) {
-        const m = parseInt(parts[0], 10)
-        let y = parseInt(parts[1], 10)
-        if (y < 100) y += 2000
-        const lastDay = new Date(y, m, 0).getDate()
-        parsed.expiryDate = `${y}-${String(m).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
-      }
-    }
-
-    if (parsed.manufacturingDate && parsed.manufacturingDate.includes('/')) {
-      const parts = parsed.manufacturingDate.split('/')
-      if (parts.length === 2) {
-        const m = parseInt(parts[0], 10)
-        let y = parseInt(parts[1], 10)
-        if (y < 100) y += 2000
-        const lastDay = new Date(y, m, 0).getDate()
-        parsed.manufacturingDate = `${y}-${String(m).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
-      }
-    }
+    // Dates to ISO. A date that is not a real date counts as not read.
+    parsed.expiryDate = parsePharmaDate(String(parsed.expiryDate ?? ''))
+    parsed.manufacturingDate = parsePharmaDate(String(parsed.manufacturingDate ?? ''))
 
     // Clean MRP
     if (typeof parsed.mrp === 'string') {
@@ -199,7 +190,7 @@ async function handlePost(req: NextRequest) {
           geminiRes.expiryDate ? `EXP. ${geminiRes.expiryDate}` : '',
           geminiRes.manufacturingDate ? `MFD. ${geminiRes.manufacturingDate}` : '',
           geminiRes.mrp ? `M.R.P. Rs. ${geminiRes.mrp}` : '',
-          `${geminiRes.tabsPerStrip || 10} Tablets`,
+          geminiRes.tabsPerStrip ? `${geminiRes.tabsPerStrip} Tablets` : '',
           geminiRes.drugSchedule && geminiRes.drugSchedule !== 'NONE'
             ? `SCHEDULE ${geminiRes.drugSchedule} PRESCRIPTION DRUG`
             : '',
@@ -210,11 +201,18 @@ async function handlePost(req: NextRequest) {
 
         const catalogAnalysis = await analyzeScannedStrip(visionText, surfaceType)
 
-        // Synthesize SKU
-        const brandCode = geminiRes.brandName.replace(/[^a-zA-Z0-9]/g, '').slice(0, 4).toUpperCase() || 'MED'
-        const numMatch = (geminiRes.brandName + (geminiRes.genericComposition || '')).match(/\b(\d{2,4})\b/)
-        const strengthNum = numMatch ? numMatch[1] : 'GEN'
-        const synthesizedSku = `${brandCode}-${strengthNum}-TAB-${geminiRes.tabsPerStrip || 10}`
+        const tabsPerStrip = Number(geminiRes.tabsPerStrip) || null
+        const read = (value: unknown) => (value ? 95 : 0)
+        const confidence = {
+          brandName: 95,
+          genericComposition: read(geminiRes.genericComposition),
+          batchNumber: read(geminiRes.batchNumber),
+          expiryDate: read(geminiRes.expiryDate),
+          mrp: read(geminiRes.mrp),
+        }
+        const overall = Math.round(
+          Object.values(confidence).reduce((total, value) => total + value, 0) / 5
+        )
 
         return NextResponse.json({
           success: true,
@@ -224,29 +222,26 @@ async function handlePost(req: NextRequest) {
               ...catalogAnalysis.entity,
               name: geminiRes.brandName,
               brandName: geminiRes.brandName,
-              genericComposition: geminiRes.genericComposition || catalogAnalysis.entity.genericComposition,
-              strength: strengthNum ? `${strengthNum} mg` : catalogAnalysis.entity.strength,
-              batchNumber: geminiRes.batchNumber || catalogAnalysis.entity.batchNumber,
-              expiryDate: geminiRes.expiryDate || catalogAnalysis.entity.expiryDate,
-              manufacturingDate: geminiRes.manufacturingDate || catalogAnalysis.entity.manufacturingDate,
-              mrp: geminiRes.mrp ?? catalogAnalysis.entity.mrp ?? 100,
-              tabsPerStrip: geminiRes.tabsPerStrip || 10,
-              packSize: `${geminiRes.tabsPerStrip || 10} Tablets`,
-              drugSchedule: (geminiRes.drugSchedule as any) || catalogAnalysis.entity.drugSchedule || 'NONE',
-              manufacturer: geminiRes.manufacturer || catalogAnalysis.entity.manufacturer,
-              sku: synthesizedSku,
+              genericComposition: geminiRes.genericComposition || null,
+              batchNumber: geminiRes.batchNumber || null,
+              expiryDate: geminiRes.expiryDate || null,
+              manufacturingDate: geminiRes.manufacturingDate || null,
+              mrp: geminiRes.mrp || null,
+              tabsPerStrip,
+              packSize: tabsPerStrip ? `${tabsPerStrip} Tablets` : null,
+              drugSchedule: geminiRes.drugSchedule || 'NONE',
+              manufacturer: geminiRes.manufacturer || null,
+              sku: generateStripSku(
+                geminiRes.brandName,
+                catalogAnalysis.entity.strength,
+                'Strip',
+                tabsPerStrip
+              ),
             },
-            confidence: {
-              brandName: 98,
-              genericComposition: 95,
-              batchNumber: 95,
-              expiryDate: 96,
-              mrp: 95,
-              overall: 96,
-            },
+            confidence: { ...confidence, overall },
             matchedProduct: catalogAnalysis.matchedProduct,
             suggestions: catalogAnalysis.suggestions,
-            ocrConfidence: 96,
+            ocrConfidence: overall,
             engine: 'GEMINI_AI_VISION',
           },
         })

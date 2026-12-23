@@ -2,9 +2,12 @@
 // Auto-Inventory Ingestion & Product Matching Service
 // Connects AI Strip Scanner with transactional PostgreSQL
 // ─────────────────────────────────────────────────────────────
+import type { Prisma } from '@prisma/client'
+
 import prisma from '@/lib/db/prisma'
 import { setTenantDbContext } from '@/lib/db/tenant-db-context'
 import { processPharmaOcrText } from '@/lib/scanner/pharma-ocr-engine'
+import { isSameMedicine, missingStripFields } from '@/lib/scanner/strip-check'
 import type {
   CommitInventoryScanInput,
   CommitInventoryScanResult,
@@ -12,6 +15,38 @@ import type {
   PackagingSurfaceType,
   StripScanAnalysisResult,
 } from '@/lib/scanner/strip-scanner-types'
+
+type ProductWithStock = Prisma.ProductGetPayload<{ include: { batches: true; rack: true } }>
+
+function toCatalogMatch(
+  product: ProductWithStock,
+  matchConfidence: number,
+  matchReason: MatchedCatalogProduct['matchReason']
+): MatchedCatalogProduct {
+  const existingBatches = product.batches.map((b) => ({
+    id: b.id,
+    batchNumber: b.batchNumber,
+    expiryDate: b.expiryDate.toISOString(),
+    quantity: Math.max(0, b.quantity - b.reservedQuantity - b.soldQuantity),
+  }))
+  const { rack } = product
+  return {
+    id: product.id,
+    name: product.name,
+    genericName: product.genericName,
+    sku: product.sku,
+    barcode: product.barcode,
+    mrp: product.mrp.toString(),
+    costPrice: product.costPrice ? product.costPrice.toString() : null,
+    rack: rack ? (rack.shelfNumber ? `${rack.code}-${rack.shelfNumber}` : rack.code) : null,
+    unitOfMeasure: product.unitOfMeasure,
+    tabsPerStrip: product.tabsPerStrip,
+    currentStock: existingBatches.reduce((total, b) => total + b.quantity, 0),
+    existingBatches,
+    matchConfidence,
+    matchReason,
+  }
+}
 
 /**
  * Analyzes optical strip scan and resolves catalog matches against PostgreSQL
@@ -36,40 +71,12 @@ export async function analyzeScannedStrip(
       },
       include: {
         batches: { where: { status: 'ACTIVE' }, orderBy: { expiryDate: 'asc' } },
-        inventory: true,
         rack: true,
       },
     })
 
     if (productByBarcode) {
-      const stock = productByBarcode.batches.reduce(
-        (acc, b) => acc + Math.max(0, b.quantity - b.reservedQuantity - b.soldQuantity),
-        0
-      )
-      matchedProduct = {
-        id: productByBarcode.id,
-        name: productByBarcode.name,
-        genericName: productByBarcode.genericName,
-        sku: productByBarcode.sku,
-        barcode: productByBarcode.barcode,
-        mrp: productByBarcode.mrp.toString(),
-        costPrice: productByBarcode.costPrice ? productByBarcode.costPrice.toString() : null,
-        rack: productByBarcode.rack
-          ? (productByBarcode.rack.shelfNumber
-              ? `${productByBarcode.rack.code}-${productByBarcode.rack.shelfNumber}`
-              : productByBarcode.rack.code)
-          : null,
-        unitOfMeasure: productByBarcode.unitOfMeasure,
-        currentStock: stock,
-        existingBatches: productByBarcode.batches.map((b) => ({
-          id: b.id,
-          batchNumber: b.batchNumber,
-          expiryDate: b.expiryDate.toISOString(),
-          quantity: Math.max(0, b.quantity - b.reservedQuantity - b.soldQuantity),
-        })),
-        matchConfidence: 98,
-        matchReason: 'EXACT_BARCODE',
-      }
+      matchedProduct = toCatalogMatch(productByBarcode, 98, 'EXACT_BARCODE')
     }
   }
 
@@ -80,49 +87,19 @@ export async function analyzeScannedStrip(
     : ''
 
   if (!matchedProduct && cleanBrand.length >= 3 && !NOISE_WORDS.includes(cleanBrand.toUpperCase())) {
-    const productByName = await prisma.product.findFirst({
-      where: {
-        OR: [
-          { name: { equals: entity.brandName!, mode: 'insensitive' } },
-          { name: { startsWith: cleanBrand, mode: 'insensitive' } },
-        ],
-      },
+    const sameBrand = await prisma.product.findMany({
+      where: { name: { startsWith: cleanBrand, mode: 'insensitive' } },
       include: {
         batches: { where: { status: 'ACTIVE' }, orderBy: { expiryDate: 'asc' } },
         rack: true,
       },
+      orderBy: { name: 'asc' },
+      take: 50,
     })
-
-    if (productByName) {
-      const stock = productByName.batches.reduce(
-        (acc, b) => acc + Math.max(0, b.quantity - b.reservedQuantity - b.soldQuantity),
-        0
-      )
-      matchedProduct = {
-        id: productByName.id,
-        name: productByName.name,
-        genericName: productByName.genericName,
-        sku: productByName.sku,
-        barcode: productByName.barcode,
-        mrp: productByName.mrp.toString(),
-        costPrice: productByName.costPrice ? productByName.costPrice.toString() : null,
-        rack: productByName.rack
-          ? (productByName.rack.shelfNumber
-              ? `${productByName.rack.code}-${productByName.rack.shelfNumber}`
-              : productByName.rack.code)
-          : null,
-        unitOfMeasure: productByName.unitOfMeasure,
-        currentStock: stock,
-        existingBatches: productByName.batches.map((b) => ({
-          id: b.id,
-          batchNumber: b.batchNumber,
-          expiryDate: b.expiryDate.toISOString(),
-          quantity: Math.max(0, b.quantity - b.reservedQuantity - b.soldQuantity),
-        })),
-        matchConfidence: 88,
-        matchReason: 'BRAND_NAME',
-      }
-    }
+    const matches = sameBrand.map((product) => toCatalogMatch(product, 88, 'BRAND_NAME'))
+    // This very medicine first, so DOLO 650 does not land on DOLO 500
+    const scanned = { name: entity.brandName, batchNumber: entity.batchNumber }
+    matchedProduct = matches.find((match) => isSameMedicine(match, scanned)) ?? matches[0] ?? null
   }
 
   // 3. Match by Generic Salt Equivalent (e.g. Amoxicillin + Clavulanic Acid)
@@ -145,34 +122,7 @@ export async function analyzeScannedStrip(
       })
 
       if (productBySalt) {
-        const stock = productBySalt.batches.reduce(
-          (acc, b) => acc + Math.max(0, b.quantity - b.reservedQuantity - b.soldQuantity),
-          0
-        )
-        matchedProduct = {
-          id: productBySalt.id,
-          name: productBySalt.name,
-          genericName: productBySalt.genericName,
-          sku: productBySalt.sku,
-          barcode: productBySalt.barcode,
-          mrp: productBySalt.mrp.toString(),
-          costPrice: productBySalt.costPrice ? productBySalt.costPrice.toString() : null,
-          rack: productBySalt.rack
-            ? (productBySalt.rack.shelfNumber
-                ? `${productBySalt.rack.code}-${productBySalt.rack.shelfNumber}`
-                : productBySalt.rack.code)
-            : null,
-          unitOfMeasure: productBySalt.unitOfMeasure,
-          currentStock: stock,
-          existingBatches: productBySalt.batches.map((b) => ({
-            id: b.id,
-            batchNumber: b.batchNumber,
-            expiryDate: b.expiryDate.toISOString(),
-            quantity: Math.max(0, b.quantity - b.reservedQuantity - b.soldQuantity),
-          })),
-          matchConfidence: 75,
-          matchReason: 'GENERIC_SALT',
-        }
+        matchedProduct = toCatalogMatch(productBySalt, 75, 'GENERIC_SALT')
       }
     }
   }
@@ -190,8 +140,6 @@ export async function analyzeScannedStrip(
     recommendedAction = hasBatch ? 'UPDATE_EXISTING_BATCH' : 'ADD_NEW_BATCH'
   }
 
-  const defaultCost = entity.mrp ? Math.round(entity.mrp * 0.72 * 100) / 100 : 50
-
   return {
     scanId,
     surfaceType,
@@ -200,8 +148,6 @@ export async function analyzeScannedStrip(
     matchedProduct,
     suggestions: {
       recommendedAction,
-      recommendedQuantity: 10, // Standard 10 strips box pack
-      estimatedPurchaseCost: defaultCost,
     },
   }
 }
@@ -226,13 +172,14 @@ export async function commitScannedInventory(
   }
   const branchId = branch.id
 
-  // Default expiry date fallback if invalid
-  const targetExpiry = input.expiryDate
-    ? new Date(input.expiryDate)
-    : new Date(Date.now() + 365 * 2 * 24 * 60 * 60 * 1000)
+  const missing = missingStripFields(input)
+  if (missing.length > 0) {
+    throw new Error(`Fill in from the pack first: ${missing.join(', ')}`)
+  }
 
+  const targetExpiry = new Date(input.expiryDate)
   const targetMfg = input.manufacturingDate ? new Date(input.manufacturingDate) : null
-  const purchasePrice = input.purchasePrice ?? Math.round(input.mrp * 0.72 * 100) / 100
+  const { purchasePrice } = input
 
   return await prisma.$transaction(async (tx) => {
     await setTenantDbContext(tx, organizationId)
@@ -284,7 +231,7 @@ export async function commitScannedInventory(
           rackId: resolvedRackId,
           drugSchedule: (input.drugSchedule as any) || 'NONE',
           unitOfMeasure: input.unitOfMeasure || 'Strip',
-          tabsPerStrip: input.tabsPerStrip || 10,
+          tabsPerStrip: input.tabsPerStrip,
           mrp: input.mrp,
           costPrice: purchasePrice,
           createdById: userId,

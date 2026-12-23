@@ -84,6 +84,24 @@ describe('AI Strip Scanner Routes', () => {
       expect(res.status).toBe(400)
     })
 
+    it('refuses a strip without expiry and names what is missing', async () => {
+      mockedRequirePermission.mockResolvedValueOnce({ id: 'u1', organizationId: 'org-1' })
+      const res = await commitPOST(
+        makeReq('http://localhost/api/inventory/scan/commit', {
+          productName: 'DROTIN',
+          batchNumber: 'DR1',
+          expiryDate: '',
+          mrp: 60,
+          purchasePrice: 40,
+          tabsPerStrip: 10,
+          quantityToAdd: 5,
+        })
+      )
+      expect(res.status).toBe(400)
+      expect((await res.json()).error.message).toContain('expiry date')
+      expect(mockedCommit).not.toHaveBeenCalled()
+    })
+
     it('commits scanned strip to inventory', async () => {
       mockedRequirePermission.mockResolvedValueOnce({ id: 'u1', organizationId: 'org-1' })
       mockedCommit.mockResolvedValueOnce({
@@ -106,6 +124,8 @@ describe('AI Strip Scanner Routes', () => {
           batchNumber: 'LOT-1',
           expiryDate: '2028-08-31',
           mrp: 204.5,
+          purchasePrice: 150,
+          tabsPerStrip: 10,
           quantityToAdd: 10,
         })
       )

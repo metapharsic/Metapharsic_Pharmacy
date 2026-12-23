@@ -61,6 +61,25 @@ describe('POST /api/pos/scan-dispense', () => {
     expect(json.success).toBe(false)
   })
 
+  it('refuses a batch that is not in stock instead of creating it', async () => {
+    mockedRequirePermission.mockResolvedValueOnce({ id: 'user-123', organizationId: 'org-1' })
+    mockedPrisma.branch.findFirst.mockResolvedValueOnce({ id: 'br-1', invoiceCounter: 1 })
+    const saleCreate = jest.fn()
+    mockedPrisma.$transaction.mockImplementation(async (callback: any) =>
+      callback({
+        product: { findFirst: jest.fn().mockResolvedValue({ id: 'p', sku: 'S', name: 'DROTIN' }) },
+        batch: { findFirst: jest.fn().mockResolvedValue(null) },
+        sale: { create: saleCreate },
+      })
+    )
+    const res = await scanDispensePOST(
+      makeReq({ productName: 'DROTIN', batchNumber: 'BT-1', mrp: 50, tabsPerStrip: 10, tabsCut: 2 })
+    )
+    expect(res.status).toBe(400)
+    expect((await res.json()).error.message).toContain('not in stock')
+    expect(saleCreate).not.toHaveBeenCalled()
+  })
+
   it('executes atomic cut-strip dispense and generates bill', async () => {
     mockedRequirePermission.mockResolvedValueOnce({ id: 'user-123', organizationId: 'org-1' })
     mockedPrisma.branch.findFirst.mockResolvedValueOnce({
@@ -72,20 +91,23 @@ describe('POST /api/pos/scan-dispense', () => {
     mockedPrisma.$transaction.mockImplementation(async (callback: any) => {
       const mockTx = {
         product: {
-          findFirst: jest.fn().mockResolvedValue({ id: 'prod-1' }),
-        },
-        category: {
-          findFirst: jest.fn().mockResolvedValue({ id: 'cat-1' }),
+          findFirst: jest.fn().mockResolvedValue({ id: 'prod-1', sku: 'AUG', name: 'Augmentin 625 Duo' }),
         },
         batch: {
-          upsert: jest.fn().mockResolvedValue({
+          findFirst: jest.fn().mockResolvedValue({
+            id: 'batch-1',
+            quantity: 50,
+            reservedQuantity: 0,
+            soldQuantity: 0,
+          }),
+          update: jest.fn().mockResolvedValue({
             id: 'batch-1',
             batchNumber: '26D044',
-            quantity: 50,
+            expiryDate: new Date('2028-08-31'),
           }),
         },
         inventory: {
-          upsert: jest.fn().mockResolvedValue({
+          update: jest.fn().mockResolvedValue({
             id: 'inv-1',
             totalQuantity: 49,
             availableQuantity: 49,

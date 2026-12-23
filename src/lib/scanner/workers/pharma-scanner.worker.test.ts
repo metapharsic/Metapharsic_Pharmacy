@@ -22,7 +22,7 @@ GTIN: 08901234567891`
     expect(entity.tabsPerStrip).toBe(10)
     expect(entity.unitOfMeasure).toBe('Strip')
     expect(entity.mrp).toBe(204.5)
-    expect(entity.ptr).toBe(147.24)
+    expect(entity.ptr).toBe(0) // not printed on a strip
     expect(entity.drugSchedule).toBe('H1')
     expect(entity.isPrescriptionRequired).toBe(true)
     expect(entity.initialBatch.batchNumber).toBe('26D044')

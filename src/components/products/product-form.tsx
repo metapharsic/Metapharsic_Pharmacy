@@ -43,6 +43,7 @@ import {
 import { AiStripScannerModal } from '@/components/scanner/ai-strip-scanner-modal'
 import { playBarcodeBeep } from '@/lib/scanner/barcode-sound'
 import { useBarcodeScanner } from '@/lib/scanner/use-barcode-scanner'
+import { missingStripFields } from '@/lib/scanner/strip-check'
 import type { WorkerExtractedEntity } from '@/lib/scanner/workers/pharma-scanner.worker'
 import { useToast } from '@/lib/hooks/use-toast'
 import { cn } from '@/lib/utils/cn'
@@ -194,31 +195,28 @@ export function ProductForm({ initialData, onSuccess, onCancel, successHref }: P
 
   // Callback when Strip / Barcode is analyzed by the Multi-Thread Web Worker
   const handleScanApplied = (entity: WorkerExtractedEntity) => {
-    // Fill each and every component of the SKU
-    setValue('name', entity.name, { shouldValidate: true })
-    setValue('genericName', entity.genericName || '', { shouldValidate: true })
-    setValue('sku', entity.sku, { shouldValidate: true })
-    setValue('barcode', entity.barcode || '', { shouldValidate: true })
-    setValue(
-      'description',
-      `${entity.name} contains ${entity.genericName || 'active therapeutic agents'}. Formulated as ${entity.packSize || entity.unitOfMeasure}.`,
-      { shouldValidate: true }
-    )
-    setValue('manufacturer', entity.manufacturer || '', { shouldValidate: true })
-    setValue('composition', entity.composition || '', { shouldValidate: true })
-    setValue('drugSchedule', entity.drugSchedule, { shouldValidate: true })
-    setValue('isPrescriptionRequired', entity.isPrescriptionRequired, { shouldValidate: true })
+    // Fill what the scan read. What it did not read keeps the value already in the form.
+    const read = { shouldValidate: true }
+    if (entity.name) setValue('name', entity.name, read)
+    if (entity.genericName) setValue('genericName', entity.genericName, read)
+    if (entity.sku) setValue('sku', entity.sku, read)
+    if (entity.barcode) setValue('barcode', entity.barcode, read)
+    if (entity.manufacturer) setValue('manufacturer', entity.manufacturer, read)
+    if (entity.composition) setValue('composition', entity.composition, read)
+    if (entity.drugSchedule !== 'NONE') {
+      setValue('drugSchedule', entity.drugSchedule, read)
+      setValue('isPrescriptionRequired', entity.isPrescriptionRequired, read)
+    }
     setValue('unitOfMeasure', entity.unitOfMeasure, { shouldValidate: true })
-    setValue('tabsPerStrip', entity.tabsPerStrip, { shouldValidate: true })
-    setValue('packSize', entity.packSize, { shouldValidate: true })
+    if (entity.tabsPerStrip) setValue('tabsPerStrip', entity.tabsPerStrip, read)
+    if (entity.packSize) setValue('packSize', entity.packSize, read)
     setValue('hsnCode', entity.hsnCode, { shouldValidate: true })
     setValue('gstRate', entity.gstRate, { shouldValidate: true })
     setValue('cgstRate', entity.cgstRate, { shouldValidate: true })
     setValue('sgstRate', entity.sgstRate, { shouldValidate: true })
     setValue('igstRate', entity.igstRate, { shouldValidate: true })
-    setValue('mrp', entity.mrp, { shouldValidate: true })
-    setValue('ptr', entity.ptr, { shouldValidate: true })
-    setValue('costPrice', entity.costPrice, { shouldValidate: true })
+    if (entity.mrp) setValue('mrp', entity.mrp, read)
+    if (entity.costPrice) setValue('costPrice', entity.costPrice, read)
     setValue('minStockLevel', entity.minStockLevel, { shouldValidate: true })
     setValue('reorderLevel', entity.reorderLevel, { shouldValidate: true })
 
@@ -237,66 +235,8 @@ export function ProductForm({ initialData, onSuccess, onCancel, successHref }: P
       quantity: entity.initialBatch.quantity,
       purchasePrice: entity.initialBatch.purchasePrice,
       mrp: entity.initialBatch.mrp,
-      rack: entity.initialBatch.rack,
+      rack: entity.initialBatch.rack || prev.rack,
     }))
-  }
-
-  // Direct commit to inventory from scanner modal
-  const handleDirectCommitToInventory = async (entity: WorkerExtractedEntity) => {
-    const payload: ProductFormValues = {
-      name: entity.name,
-      genericName: entity.genericName || undefined,
-      sku: entity.sku,
-      barcode: entity.barcode || undefined,
-      description: `${entity.name} - auto-cataloged via multi-thread strip scan.`,
-      manufacturer: entity.manufacturer || undefined,
-      composition: entity.composition || undefined,
-      drugSchedule: entity.drugSchedule,
-      isPrescriptionRequired: entity.isPrescriptionRequired,
-      unitOfMeasure: entity.unitOfMeasure,
-      tabsPerStrip: entity.tabsPerStrip,
-      packSize: entity.packSize,
-      hsnCode: entity.hsnCode,
-      gstRate: entity.gstRate,
-      cgstRate: entity.cgstRate,
-      sgstRate: entity.sgstRate,
-      igstRate: entity.igstRate,
-      isGstExempt: false,
-      mrp: entity.mrp,
-      ptr: entity.ptr,
-      costPrice: entity.costPrice,
-      minStockLevel: entity.minStockLevel,
-      reorderLevel: entity.reorderLevel,
-      isActive: true,
-      isReturnable: true,
-      categoryIds: categories.length > 0 ? [categories[0].id] : [],
-      initialBatch: {
-        batchNumber: entity.initialBatch.batchNumber,
-        expiryDate: entity.initialBatch.expiryDate,
-        manufacturingDate: entity.initialBatch.manufacturingDate || undefined,
-        quantity: entity.initialBatch.quantity,
-        purchasePrice: entity.initialBatch.purchasePrice,
-        mrp: entity.initialBatch.mrp,
-        rack: entity.initialBatch.rack,
-      },
-    }
-
-    const res = await fetch('/api/products', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    })
-
-    if (!res.ok) {
-      const err = await res.json()
-      throw new Error(err.error?.message || 'Failed to auto-catalog product')
-    }
-
-    onSuccess?.()
-    if (successHref) {
-      router.push(successHref)
-      router.refresh()
-    }
   }
 
   const {
@@ -429,13 +369,27 @@ export function ProductForm({ initialData, onSuccess, onCancel, successHref }: P
     data.ptr = optNum(data.ptr)
     data.costPrice = optNum(data.costPrice)
 
+    if (!isEditing && loadIntoInventory) {
+      const missing = missingStripFields({
+        productName: data.name,
+        batchNumber: initialBatch.batchNumber,
+        expiryDate: initialBatch.expiryDate,
+        mrp: Number(data.mrp),
+        quantityToAdd: Number(initialBatch.quantity),
+      }).filter((field) => !['purchase price', 'tablets per strip'].includes(field)) // optional here
+      if (missing.length > 0) {
+        toast.error(`Fill in from the pack first: ${missing.join(', ')}`)
+        return
+      }
+    }
+
     // Include initial batch into inventory if enabled (e.g. from strip/barcode scan)
     if (!isEditing && loadIntoInventory && initialBatch.batchNumber.trim()) {
       data.initialBatch = {
         batchNumber: initialBatch.batchNumber.trim().toUpperCase(),
         expiryDate: initialBatch.expiryDate,
         manufacturingDate: initialBatch.manufacturingDate || undefined,
-        quantity: Number(initialBatch.quantity) || 1,
+        quantity: Number(initialBatch.quantity),
         purchasePrice: Number(data.costPrice) || Number(initialBatch.purchasePrice),
         mrp: Number(data.mrp) || Number(initialBatch.mrp),
         branchId: initialBatch.branchId || session?.user?.branchId || undefined,
@@ -1273,11 +1227,11 @@ export function ProductForm({ initialData, onSuccess, onCancel, successHref }: P
                   id="batch-qty"
                   type="number"
                   min="1"
-                  value={initialBatch.quantity}
+                  value={initialBatch.quantity || ''}
                   onChange={(e) =>
                     setInitialBatch({
                       ...initialBatch,
-                      quantity: Math.max(1, parseInt(e.target.value, 10) || 1),
+                      quantity: Math.max(0, parseInt(e.target.value, 10) || 0),
                     })
                   }
                   className="text-xs font-semibold"
@@ -1300,7 +1254,7 @@ export function ProductForm({ initialData, onSuccess, onCancel, successHref }: P
                       purchasePrice: parseFloat(e.target.value) || 0,
                     })
                   }
-                  placeholder="Auto-calculated from MRP"
+                  placeholder="From your bill"
                   className="text-xs"
                 />
               </div>

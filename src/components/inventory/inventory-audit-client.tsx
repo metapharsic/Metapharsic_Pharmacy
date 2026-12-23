@@ -1345,7 +1345,11 @@ export function InventoryAuditClient() {
                 (eSku && l.sku.toLowerCase() === eSku)
             )
             if (matched) {
-              const packInc = entity.tabsPerStrip || 1
+              const packInc = entity.tabsPerStrip
+              if (!packInc) {
+                toast.error('Tablets per strip not known. Nothing was counted.')
+                return
+              }
               setPhysicalCounts((prev) => {
                 const cur = prev[matched.productId] !== undefined ? prev[matched.productId] : matched.physicalQty
                 return { ...prev, [matched.productId]: cur + packInc }

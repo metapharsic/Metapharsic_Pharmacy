@@ -33,10 +33,17 @@ const MONTH_MAP: Record<string, number> = {
  */
 export function parsePharmaDate(raw: string): string | null {
   if (!raw) return null
+
+  // Year first: 2028-08 or 2028-08-31
+  const iso = raw.match(/\b(20[2-4]\d)[-/.](0[1-9]|1[0-2])(?:[-/.](0[1-9]|[12]\d|3[01]))?\b/)
+  if (iso) {
+    const lastDay = new Date(Number(iso[1]), Number(iso[2]), 0).getDate()
+    const day = iso[3] ? Math.min(Number(iso[3]), lastDay) : lastDay
+    return `${iso[1]}-${iso[2]}-${String(day).padStart(2, '0')}`
+  }
+
   const cleaned = raw.trim().toUpperCase().replace(/[\.,-\/\\]/g, ' ')
   const tokens = cleaned.split(/\s+/).filter(Boolean)
-
-  const currentYear = new Date().getFullYear()
 
   // Case: MM YYYY or MM YY (e.g. "08 2028", "08 28")
   for (let i = 0; i < tokens.length; i++) {
@@ -91,28 +98,43 @@ export function parseGs1DataMatrix(text: string) {
     serial?: string
   } = {}
 
-  // GS1 Application Identifiers format: (01)08901234567890(17)280831(10)LOT1234
-  const gtinMatch = text.match(/(?:\(01\)|01)(\d{14})/)
-  if (gtinMatch) result.gtin = gtinMatch[1]
+  // Printed form: (01)08901234567890(17)280831(10)LOT1234
+  // Raw form, only when it starts the line: 010890123456789017280831 10LOT1234
+  const raw = text.match(/^(?:\]d2)?01(\d{14})(?:17(\d{6}))?(?:10([A-Z0-9\-_]{3,20}))?\s*$/m)
 
-  const batchMatch = text.match(/(?:\(10\)|10)([A-Z0-9\-_]{3,15})/)
-  if (batchMatch) result.batch = batchMatch[1]
+  result.gtin = text.match(/\(01\)\s*(\d{14})/)?.[1] ?? raw?.[1]
+  result.batch = text.match(/\(10\)\s*([A-Z0-9\-_]{3,20})/)?.[1] ?? raw?.[3]
 
-  const expMatch = text.match(/(?:\(17\)|17)(\d{6})/) // YYMMDD
-  if (expMatch) {
-    const rawExp = expMatch[1]
+  const rawExp = text.match(/\(17\)\s*(\d{6})/)?.[1] ?? raw?.[2] // YYMMDD
+  if (rawExp) {
     const yy = parseInt(rawExp.slice(0, 2), 10) + 2000
-    const mm = rawExp.slice(2, 4)
-    const dd = rawExp.slice(4, 6)
-    result.expiry = `${yy}-${mm}-${dd}`
+    const mm = parseInt(rawExp.slice(2, 4), 10)
+    const dd = parseInt(rawExp.slice(4, 6), 10)
+    if (mm >= 1 && mm <= 12) {
+      // Day 00 means the last day of the month
+      const lastDay = new Date(yy, mm, 0).getDate()
+      const day = dd === 0 ? lastDay : Math.min(dd, lastDay)
+      result.expiry = `${yy}-${String(mm).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+    }
   }
 
   return result
 }
 
+/** First labelled date that can be read. A date without its label is not used. */
+function readLabelledDate(text: string, label: string): string | null {
+  const regex = new RegExp(`${label}\\s*[:.\\-]?\\s*([A-Z0-9/\\-. ]{3,15})`, 'gi')
+  for (const match of text.matchAll(regex)) {
+    const date = parsePharmaDate(match[1])
+    if (date) return date
+  }
+  return null
+}
+
 /**
  * Surface-Aware Optical OCR Processing Pipeline
  * Cleans metallic glare, enhances dot-matrix embossments, and extracts fields.
+ * A field that is not printed or cannot be read stays null. Nothing is guessed.
  */
 export function processPharmaOcrText(
   rawText: string,
@@ -126,7 +148,6 @@ export function processPharmaOcrText(
   let genericComposition: string | null = null
   let batchNumber: string | null = null
   let expiryDate: string | null = null
-  let manufacturingDate: string | null = null
   let mrp: number | null = null
   let packSize: string | null = null
   let tabsPerStrip: number | null = null
@@ -152,47 +173,40 @@ export function processPharmaOcrText(
     drugSchedule = 'G'
   }
 
-  // 3. Batch Number Extraction (Supports dot-matrix & Alu-Alu embossed markings)
-  // Patterns: B.No. / Batch / Lot / B/N / BN: / Lot No. / B.N0. / B:N0
+  // 3. Batch number after its label. Real batch numbers carry a digit, so words are skipped.
   if (!batchNumber) {
     const batchRegex =
-      /(?:B\.?\s*No\.?|Batch(?:\s*No\.?)?|Lot(?:\s*No\.?)?|B\/N|BN:?|B:N0|B\.N0)\s*[:.\-]?\s*([A-Z0-9\-_]{3,16})/i
-    const bMatch = text.match(batchRegex)
-    if (bMatch) {
-      batchNumber = bMatch[1].toUpperCase().replace(/\s+/g, '')
+      /\b(?:B\.?\s*No\.?|Batch(?:\s*No\.?)?|Lot(?:\s*No\.?)?|B\/N|BN:?|B:N0|B\.N0)\s*[:.\-]?\s*([A-Z0-9\-_]{3,20})/gi
+    for (const match of text.matchAll(batchRegex)) {
+      if (/\d/.test(match[1])) {
+        batchNumber = match[1].toUpperCase()
+        break
+      }
     }
   }
 
-  // 4. Expiry Date Extraction (Supports glare dropout variants: EXP, E)(P, 8XP)
+  // 4. Expiry date (supports glare dropout variants: EXP, E)(P, 8XP)
   if (!expiryDate) {
-    const expRegex =
-      /(?:Exp(?:iry)?\.?\s*(?:Date)?|USE\s*BEFORE|E\.?\s*D\.?|E[\)\(]P|8XP)\s*[:.\-]?\s*([A-Z0-9\/\-\. ]{3,15})/i
-    const expMatch = text.match(expRegex)
-    if (expMatch) {
-      expiryDate = parsePharmaDate(expMatch[1])
-    }
-    if (!expiryDate) {
-      // Fallback search for any date token near "EXP"
-      expiryDate = parsePharmaDate(text)
-    }
+    expiryDate = readLabelledDate(
+      text,
+      '(?:\\bExp(?:iry)?\\.?\\s*(?:Date)?|\\bUSE\\s*BEFORE|\\bE\\.?\\s*D\\b\\.?|\\bE[)(]+P|\\b8XP)'
+    )
   }
 
-  // 5. Manufacturing Date Extraction
-  const mfgRegex =
-    /(?:Mfg\.?\s*(?:Date)?|Mfd\.?\s*(?:Date)?|M\.?\s*D\.?)\s*[:.\-]?\s*([A-Z0-9\/\-\. ]{3,15})/i
-  const mfgMatch = text.match(mfgRegex)
-  if (mfgMatch) {
-    manufacturingDate = parsePharmaDate(mfgMatch[1])
-  }
+  // 5. Manufacturing date
+  const manufacturingDate = readLabelledDate(
+    text,
+    '(?:\\bMfg\\.?\\s*(?:Date)?|\\bMfd\\.?\\s*(?:Date)?|\\bM\\.?\\s*D\\b\\.?)'
+  )
 
-  // 6. MRP (Maximum Retail Price) Extraction
-  // Patterns: MRP Rs. 145.50 / M.R.P. ₹ 210.00 / MRP INCL. ALL TAXES 85.00
+  // 6. MRP (Maximum Retail Price)
+  // Patterns: MRP Rs. 145.50 / M.R.P. ₹ 1,210.00
   const mrpRegex =
-    /(?:M\.?R\.?P\.?|MRP|Rs\.?|₹)\s*(?:Rs\.?|₹)?\s*[:.\-]?\s*([0-9]+(?:\.[0-9]{1,2})?)/i
+    /(?:\bM\.?R\.?P\b\.?|\bRs\b\.?|₹)\s*[:.\-]?\s*(?:Rs\.?|₹)?\s*[:.\-]?\s*(\d[\d,]*(?:\.\d{1,3})?)/i
   const mrpMatch = text.match(mrpRegex)
   if (mrpMatch) {
-    const parsed = parseFloat(mrpMatch[1])
-    if (!isNaN(parsed) && parsed > 0 && parsed < 50000) {
+    const parsed = parseFloat(mrpMatch[1].replace(/,/g, ''))
+    if (!isNaN(parsed) && parsed > 0 && parsed < 100000) {
       mrp = parsed
     }
   }
@@ -214,42 +228,17 @@ export function processPharmaOcrText(
   }
 
   // 8. Brand Name & Generic Salt Composition Heuristics
-  // A. Check for known Indian & Global Pharma brand patterns in raw text
-  if (!brandName) {
-    if (/BETAMOX(?:[\s\-_]*CV)?/i.test(text)) {
-      const match = text.match(/BETAMOX[^\n\r]*/i)
-      brandName = match ? match[0].trim() : 'Betamox-CV'
-      if (!genericComposition) genericComposition = 'Amoxycillin and Potassium Clavulanate Tablets IP'
-      if (!drugSchedule || drugSchedule === 'NONE') drugSchedule = 'H1'
-    } else if (/AUGMENTIN(?:[\s\-_]*625)?/i.test(text)) {
-      const match = text.match(/AUGMENTIN[^\n\r]*/i)
-      brandName = match ? match[0].trim() : 'AUGMENTIN 625 DUO'
-      if (!genericComposition) genericComposition = 'Amoxicillin and Potassium Clavulanate Tablets IP'
-      if (!drugSchedule || drugSchedule === 'NONE') drugSchedule = 'H1'
-    } else if (/CALPOL(?:[\s\-_]*650)?/i.test(text)) {
-      const match = text.match(/CALPOL[^\n\r]*/i)
-      brandName = match ? match[0].trim() : 'CALPOL 650'
-      if (!genericComposition) genericComposition = 'Paracetamol Tablets IP 650 mg'
-    } else if (/DOLO(?:[\s\-_]*650)?/i.test(text)) {
-      const match = text.match(/DOLO[^\n\r]*/i)
-      brandName = match ? match[0].trim() : 'DOLO 650'
-      if (!genericComposition) genericComposition = 'Paracetamol Tablets IP 650 mg'
-    } else if (/AZITHRAL(?:[\s\-_]*500)?/i.test(text)) {
-      const match = text.match(/AZITHRAL[^\n\r]*/i)
-      brandName = match ? match[0].trim() : 'AZITHRAL 500'
-      if (!genericComposition) genericComposition = 'Azithromycin Tablets IP 500 mg'
-      if (!drugSchedule || drugSchedule === 'NONE') drugSchedule = 'H'
-    } else if (/PAN(?:[\s\-_]*40)?/i.test(text)) {
-      const match = text.match(/PAN[^\n\r]*/i)
-      brandName = match ? match[0].trim() : 'PAN 40'
-      if (!genericComposition) genericComposition = 'Pantoprazole Gastro-resistant Tablets IP 40 mg'
-      if (!drugSchedule || drugSchedule === 'NONE') drugSchedule = 'H'
-    }
-  }
+  // A. Well-known brands, wherever they are printed. Only the printed words are used.
+  const knownBrand = text.match(/\b(?:BETAMOX|AUGMENTIN|CALPOL|DOLO|AZITHRAL|PAN)(?![A-Z])[^\n\r]*/i)
+  if (knownBrand) brandName = knownBrand[0].trim()
 
   // B. Fallback line scan for custom or unlisted medicine brands
   const UI_SKIP_REGEX =
     /SCHEDULE|WARNING|CAUTION|B\.NO|EXP|MFD|MFG|MRP|FOR EXTERNAL|KEEP OUT|STORAGE|FOCUS|ALU_ALU|BLISTER|MONO_CARTON|HARDWARE|UVC|60FPS|1080P|4K_MACRO|RATE:|SWITCH TO|SIMULATOR|SNAP &|INTERPRET|EXTRACTED|METADATA|CONFIDENCE|DISPENSARY|BARCODE|CAMERA/i
+
+  // Words that mark a salt line, e.g. "Paracetamol Tablets IP". Alone ("10 Tablets") they name no salt.
+  const FORM_WORDS_REGEX =
+    /\b(?:TABLETS?|TABS?|CAPSULES?|CAPS?|INJECTION|SYRUP|SUSPENSION|OINTMENT|VIALS?|STRIPS?|BOTTLES?|IP|BP|USP)\b/gi
 
   for (let i = 0; i < Math.min(lines.length, 8); i++) {
     const line = lines[i].replace(/[\[\]\(\)\{\}\*\|_]/g, '').trim()
@@ -267,8 +256,9 @@ export function processPharmaOcrText(
 
     if (
       !genericComposition &&
-      (/TABLETS?|CAPSULES?|INJECTION|SYRUP|SUSPENSION|OINTMENT|IP|BP|USP|\+|\&/i.test(line) ||
-        (brandName && line !== brandName && !UI_SKIP_REGEX.test(line)))
+      line !== brandName &&
+      /[a-zA-Z]{3,}/.test(line.replace(FORM_WORDS_REGEX, '')) &&
+      (line.search(FORM_WORDS_REGEX) >= 0 || /[+&]/.test(line))
     ) {
       genericComposition = line
     }
@@ -289,19 +279,19 @@ export function processPharmaOcrText(
   const strengthMatch = text.match(/\b(\d+(?:\.\d+)?\s*(?:mg|g|mcg|ml|iu|%))\b/i)
   if (strengthMatch) {
     strength = strengthMatch[1].trim()
-  } else if (brandName) {
-    const brandNum = brandName.match(/\b(\d{2,4})\b/)
-    if (brandNum) {
-      strength = `${brandNum[1]} mg`
-    }
+  }
+
+  // A barcode typed, scanned or printed with its label
+  if (!barcode) {
+    barcode = text.match(/\b(?:BARCODE|GTIN|EAN)\s*[:.\-]?\s*(\d{8,14})\b/i)?.[1] ?? null
   }
 
   // 11. Compute Field Confidence Scores
-  const brandConf = brandName ? 92 : 20
-  const compConf = genericComposition ? 88 : 25
-  const batchConf = batchNumber ? 95 : 15
-  const expConf = expiryDate ? 94 : 10
-  const mrpConf = mrp ? 90 : 30
+  const brandConf = brandName ? 92 : 0
+  const compConf = genericComposition ? 88 : 0
+  const batchConf = batchNumber ? 95 : 0
+  const expConf = expiryDate ? 94 : 0
+  const mrpConf = mrp ? 90 : 0
   const overallConf = Math.round(
     (brandConf + compConf + batchConf + expConf + mrpConf) / 5
   )

@@ -48,6 +48,7 @@ import {
   captureFrameFromVideoElement,
 } from '@/lib/scanner/optical-camera-stream'
 import { recognizeMedicineStripFromCamera } from '@/lib/scanner/camera-ocr-service'
+import { isSameMedicine } from '@/lib/scanner/strip-check'
 import type {
   PackagingSurfaceType,
   StripScanAnalysisResult,
@@ -70,6 +71,8 @@ interface TouchscreenScanDispenserModalProps {
   }) => void
   branchId?: string
 }
+
+type StripBatch = { batchNumber: string; expiryDate: string }
 
 type PaymentMethodType = 'UPI' | 'CASH' | 'CREDIT'
 
@@ -159,8 +162,12 @@ export function TouchscreenScanDispenserModal({
     expiryDate: string
     mrp: number
     tabsPerStrip: number
-    productId?: string
+    productId: string
+    /** Batches of this medicine that are in stock */
+    batches: StripBatch[]
   } | null>(null)
+  // Sample text from the presets or the simulator. Never billed.
+  const [isSample, setIsSample] = useState(false)
 
   // Cut-Strip Quantity Step
   const [tabsCut, setTabsCut] = useState<number>(1)
@@ -213,9 +220,9 @@ export function TouchscreenScanDispenserModal({
         toast.success('Live autofocus optical camera connected')
       }
     } catch (err: any) {
-      console.warn('[POS Camera] Physical camera stream not found, starting simulator:', err?.message)
-      setCameraError(err?.message || 'External camera stream unavailable.')
-      startSimulator()
+      console.warn('[POS Camera] Physical camera stream not found:', err?.message)
+      setCameraActive(false)
+      setCameraError('Camera did not open. Allow the camera and try again.')
     }
   }
 
@@ -263,7 +270,7 @@ export function TouchscreenScanDispenserModal({
 
     if (isSimulatedStream) {
       toast.info('Captured simulated optical frame. Processing...')
-      handleAnalyzeText(PRESET_CUT_STRIPS[0].text, surfaceType, PRESET_CUT_STRIPS[0].defaultCut)
+      handleAnalyzeText(PRESET_CUT_STRIPS[0].text, surfaceType, PRESET_CUT_STRIPS[0].defaultCut, true)
       return
     }
 
@@ -286,7 +293,7 @@ export function TouchscreenScanDispenserModal({
           'Could not read printed text clearly. Try holding the strip tilted 35° away from direct overhead lights and align in center.'
         )
         if (ocrResult.barcode) {
-          await handleAnalyzeText(`BARCODE: ${ocrResult.barcode}\n10 Tablets\nMRP: Rs. 100`, surfaceType)
+          await handleAnalyzeText(`BARCODE: ${ocrResult.barcode}`, surfaceType)
         }
       }
     } catch (err: any) {
@@ -301,9 +308,12 @@ export function TouchscreenScanDispenserModal({
   const handleAnalyzeText = async (
     text: string,
     surface: PackagingSurfaceType,
-    defaultCutCount?: number
+    defaultCutCount?: number,
+    sample = false
   ) => {
     setAnalyzing(true)
+    setRecognizedData(null)
+    setIsSample(sample)
     try {
       const res = await fetch('/api/inventory/scan/analyze', {
         method: 'POST',
@@ -313,25 +323,45 @@ export function TouchscreenScanDispenserModal({
       const json = await res.json()
       if (json.success && json.data) {
         const data = json.data as StripScanAnalysisResult
-        const totalTabs = data.entity.tabsPerStrip || 10
-        const cut = defaultCutCount || Math.min(3, totalTabs)
+        const match = data.matchedProduct
+        const scannedName = data.entity.brandName || ''
+        if (
+          !match ||
+          !isSameMedicine(match, { name: scannedName, batchNumber: data.entity.batchNumber })
+        ) {
+          toast.error(
+            scannedName
+              ? `${scannedName} is not in your medicine list. Add it to stock first, or pick it from search.`
+              : 'Could not read this strip. Try again, or pick the medicine from search.'
+          )
+          return
+        }
+
+        // Only batches that are in stock can be billed, with the expiry saved for them
+        const batches = match.existingBatches
+          .filter((b) => b.quantity > 0)
+          .map((b) => ({ batchNumber: b.batchNumber, expiryDate: b.expiryDate.slice(0, 10) }))
+        const scannedBatch = data.entity.batchNumber?.toUpperCase()
+        const batch = batches.find((b) => b.batchNumber.toUpperCase() === scannedBatch)
+        const totalTabs = data.entity.tabsPerStrip || match.tabsPerStrip || 0
+        const cut = defaultCutCount || Math.min(3, Math.max(1, totalTabs))
 
         setRecognizedData({
-          brandName: data.entity.brandName || data.matchedProduct?.name || 'Pharmaceutical Strip',
-          genericComposition:
-            data.entity.genericComposition || data.matchedProduct?.genericName || 'Standard IP Formulation',
-          strength: data.entity.strength || '625 mg',
-          manufacturer: data.entity.manufacturer || 'Approved Pharma Lab',
-          batchNumber: data.entity.batchNumber || 'LOT-26A',
-          expiryDate: data.entity.expiryDate || '2028-08-31',
-          mrp: data.entity.mrp || parseFloat(data.matchedProduct?.mrp || '100'),
+          brandName: match.name,
+          genericComposition: match.genericName || data.entity.genericComposition || '',
+          strength: data.entity.strength || '',
+          manufacturer: data.entity.manufacturer || '',
+          batchNumber: batch?.batchNumber || '',
+          expiryDate: batch?.expiryDate || '',
+          mrp: data.entity.mrp || Number(match.mrp) || 0,
           tabsPerStrip: totalTabs,
-          productId: data.matchedProduct?.id,
+          productId: match.id,
+          batches,
         })
         setTabsCut(cut)
         setCashTendered('')
         setCompletedBill(null)
-        toast.success(`Recognized ${data.entity.brandName || 'Strip'} (${data.confidence.overall}% AI Confidence)`)
+        toast.success(`Found ${match.name}. Check batch and price with the strip.`)
       } else {
         toast.error('Failed to recognize strip')
       }
@@ -343,16 +373,32 @@ export function TouchscreenScanDispenserModal({
   }
 
   // Price & Bill Calculations
-  const totalTabs = recognizedData?.tabsPerStrip || 10
+  const totalTabs = recognizedData?.tabsPerStrip || 0
   const packMrp = recognizedData?.mrp || 0
-  const pricePerTab = Math.round((packMrp / totalTabs) * 100) / 100
+  const pricePerTab = totalTabs > 0 ? Math.round((packMrp / totalTabs) * 100) / 100 : 0
   const billTotal = Math.round(pricePerTab * tabsCut * 100) / 100
   const tenderedNum = parseFloat(cashTendered) || 0
   const changeToReturn = tenderedNum > billTotal ? Math.round((tenderedNum - billTotal) * 100) / 100 : 0
 
+  const cannotBill = !recognizedData
+    ? null
+    : isSample
+      ? 'This is a sample. It cannot be billed.'
+      : recognizedData.batches.length === 0
+        ? 'No stock of this medicine. Add stock first.'
+        : !recognizedData.batchNumber
+          ? 'Batch not read. Choose the batch printed on the strip.'
+          : totalTabs < 1
+            ? 'Tablets per strip not known. Type it from the strip.'
+            : tabsCut > totalTabs
+              ? 'More tablets cut than the strip has.'
+            : packMrp <= 0
+              ? 'MRP not known. Set it in the medicine list.'
+              : null
+
   // Confirm Dispense & Instant Bill Preparation
   const handleConfirmAndBill = async () => {
-    if (!recognizedData) return
+    if (!recognizedData || cannotBill) return
     setBilling(true)
     try {
       const res = await fetch('/api/pos/scan-dispense', {
@@ -366,7 +412,6 @@ export function TouchscreenScanDispenserModal({
           strength: recognizedData.strength,
           manufacturer: recognizedData.manufacturer,
           batchNumber: recognizedData.batchNumber,
-          expiryDate: recognizedData.expiryDate,
           mrp: packMrp,
           tabsPerStrip: totalTabs,
           tabsCut,
@@ -533,14 +578,14 @@ export function TouchscreenScanDispenserModal({
             {/* Quick Test Presets for Touch Screen */}
             <div className="space-y-1">
               <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block">
-                Quick Strip Presets:
+                Samples (cannot be billed):
               </span>
               <div className="grid grid-cols-2 gap-1.5">
                 {PRESET_CUT_STRIPS.map((preset, idx) => (
                   <button
                     key={idx}
                     type="button"
-                    onClick={() => handleAnalyzeText(preset.text, preset.surface, preset.defaultCut)}
+                    onClick={() => handleAnalyzeText(preset.text, preset.surface, preset.defaultCut, true)}
                     disabled={analyzing}
                     className="text-left p-2 rounded-lg border bg-card hover:bg-muted/60 transition-colors text-xs flex items-center justify-between"
                   >
@@ -566,37 +611,71 @@ export function TouchscreenScanDispenserModal({
                     </h3>
                     <p className="text-xs text-muted-foreground">{recognizedData.genericComposition}</p>
                   </div>
-                  <Badge variant="default" className="bg-emerald-600 font-bold text-xs">
-                    Strength: {recognizedData.strength}
-                  </Badge>
+                  {recognizedData.strength && (
+                    <Badge variant="default" className="bg-emerald-600 font-bold text-xs">
+                      Strength: {recognizedData.strength}
+                    </Badge>
+                  )}
                 </div>
 
                 {/* Metadata Grid */}
                 <div className="grid grid-cols-3 gap-2 text-xs">
                   <div className="bg-muted/40 p-2 rounded-lg border">
                     <span className="text-[10px] text-muted-foreground block font-semibold">BATCH NO</span>
-                    <span className="font-mono font-bold text-foreground text-xs uppercase">
-                      {recognizedData.batchNumber}
-                    </span>
+                    <select
+                      aria-label="Batch number"
+                      value={recognizedData.batchNumber}
+                      onChange={(e) => {
+                        const batch = recognizedData.batches.find(
+                          (b) => b.batchNumber === e.target.value
+                        )
+                        setRecognizedData({
+                          ...recognizedData,
+                          batchNumber: batch?.batchNumber || '',
+                          expiryDate: batch?.expiryDate || '',
+                        })
+                      }}
+                      className="w-full rounded border bg-background px-1 py-0.5 font-mono text-xs font-bold"
+                    >
+                      <option value="">Choose batch</option>
+                      {recognizedData.batches.map((b) => (
+                        <option key={b.batchNumber} value={b.batchNumber}>
+                          {b.batchNumber}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                   <div className="bg-muted/40 p-2 rounded-lg border">
                     <span className="text-[10px] text-muted-foreground block font-semibold">EXPIRY DATE</span>
                     <span className="font-mono font-bold text-foreground text-xs">
-                      {recognizedData.expiryDate}
+                      {recognizedData.expiryDate || '-'}
                     </span>
                   </div>
                   <div className="bg-muted/40 p-2 rounded-lg border">
                     <span className="text-[10px] text-muted-foreground block font-semibold">PACK SIZE</span>
-                    <span className="font-bold text-foreground text-xs">
-                      {recognizedData.tabsPerStrip} Tablets
-                    </span>
+                    <div className="flex items-center gap-1 text-xs font-bold">
+                      <input
+                        type="number"
+                        min="1"
+                        aria-label="Tablets per strip"
+                        value={recognizedData.tabsPerStrip || ''}
+                        onChange={(e) =>
+                          setRecognizedData({
+                            ...recognizedData,
+                            tabsPerStrip: Math.max(0, parseInt(e.target.value, 10) || 0),
+                          })
+                        }
+                        className="w-12 rounded border bg-background px-1 py-0.5"
+                      />
+                      Tablets
+                    </div>
                   </div>
                 </div>
 
                 <div className="flex items-center justify-between bg-muted/30 p-2 rounded-lg text-xs">
                   <span className="text-muted-foreground">Manufacturer:</span>
                   <span className="font-semibold text-foreground truncate max-w-[240px]">
-                    {recognizedData.manufacturer}
+                    {recognizedData.manufacturer || '-'}
                   </span>
                 </div>
 
@@ -633,7 +712,7 @@ export function TouchscreenScanDispenserModal({
                       type="button"
                       size="sm"
                       variant="outline"
-                      onClick={() => setTabsCut((c) => Math.min(totalTabs, c + 1))}
+                      onClick={() => setTabsCut((c) => Math.max(1, Math.min(totalTabs, c + 1)))}
                       className="h-10 w-10 text-base font-bold shrink-0"
                     >
                       +
@@ -642,7 +721,7 @@ export function TouchscreenScanDispenserModal({
 
                   {/* Touch Quick Selection Buttons */}
                   <div className="grid grid-cols-5 gap-1.5 pt-1">
-                    {[1, 2, 3, 5, totalTabs].map((num) => (
+                    {[...new Set([1, 2, 3, 5, totalTabs])].filter((n) => n >= 1 && n <= totalTabs).map((num) => (
                       <Button
                         key={num}
                         type="button"
@@ -753,11 +832,18 @@ export function TouchscreenScanDispenserModal({
                   )}
                 </div>
 
+                {cannotBill && (
+                  <p role="alert" className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2 text-xs font-semibold text-amber-900 dark:text-amber-200">
+                    {cannotBill}
+                  </p>
+                )}
+
                 {/* Add to Active POS Bill Action Button (When opened from POS) */}
                 {onApplyToCart && (
                   <Button
                     type="button"
                     size="lg"
+                    disabled={!!cannotBill}
                     onClick={() => {
                       onApplyToCart({
                         productId: recognizedData.productId,
@@ -765,7 +851,7 @@ export function TouchscreenScanDispenserModal({
                         batchNumber: recognizedData.batchNumber,
                         expiryDate: recognizedData.expiryDate,
                         tabsCut: tabsCut,
-                        tabsPerStrip: recognizedData.tabsPerStrip || totalTabs,
+                        tabsPerStrip: totalTabs,
                         mrp: packMrp,
                       })
                       onOpenChange(false)
@@ -781,7 +867,7 @@ export function TouchscreenScanDispenserModal({
                 <Button
                   type="button"
                   size="lg"
-                  disabled={billing}
+                  disabled={billing || !!cannotBill}
                   onClick={handleConfirmAndBill}
                   className="w-full h-10 text-xs font-bold gap-2 bg-muted hover:bg-muted/80 text-foreground border shadow-sm mt-1"
                 >
@@ -794,7 +880,7 @@ export function TouchscreenScanDispenserModal({
                 <Pill className="h-10 w-10 text-muted-foreground/40 mb-2" />
                 <h4 className="text-sm font-bold text-foreground">Awaiting Medicine Strip Capture</h4>
                 <p className="text-xs text-muted-foreground mt-1 max-w-xs">
-                  Capture a frame using the camera or tap one of the quick strip presets on the left.
+                  Capture a frame using the camera. The medicine must already be in your stock.
                 </p>
               </div>
             )}

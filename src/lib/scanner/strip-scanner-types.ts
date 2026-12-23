@@ -42,6 +42,7 @@ export interface MatchedCatalogProduct {
   costPrice: string | null
   rack: string | null
   unitOfMeasure: string
+  tabsPerStrip: number | null
   currentStock: number
   existingBatches: {
     id: string
@@ -61,8 +62,6 @@ export interface StripScanAnalysisResult {
   matchedProduct: MatchedCatalogProduct | null
   suggestions: {
     recommendedAction: 'UPDATE_EXISTING_BATCH' | 'ADD_NEW_BATCH' | 'CREATE_NEW_PRODUCT'
-    recommendedQuantity: number
-    estimatedPurchaseCost: number
   }
 }
 
@@ -84,7 +83,7 @@ export interface CommitInventoryScanInput {
   expiryDate: string // YYYY-MM-DD
   manufacturingDate?: string | null
   mrp: number
-  purchasePrice?: number
+  purchasePrice: number
   quantityToAdd: number
   branchId?: string
   notes?: string

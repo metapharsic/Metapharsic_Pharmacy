@@ -56,6 +56,11 @@ import {
   captureFrameFromVideoElement,
 } from '@/lib/scanner/optical-camera-stream'
 import { recognizeMedicineStripFromCamera } from '@/lib/scanner/camera-ocr-service'
+import {
+  isSameMedicine,
+  missingStripFields,
+  STRIP_UNREADABLE_MESSAGE,
+} from '@/lib/scanner/strip-check'
 import type {
   PackagingSurfaceType,
   StripScanAnalysisResult,
@@ -65,7 +70,6 @@ import {
   getScannerWorkerClient,
   type MultiThreadScanResult,
 } from '@/lib/scanner/worker-scanner-client'
-import { executeWorkerPharmaScan } from '@/lib/scanner/workers/pharma-scanner.worker'
 import type { WorkerExtractedEntity } from '@/lib/scanner/workers/pharma-scanner.worker'
 import { cn } from '@/lib/utils/cn'
 
@@ -156,6 +160,71 @@ Alembic Pharmaceuticals Ltd.`,
   },
 ]
 
+/** Product form values from what was read or typed. '' and 0 mean not known yet. */
+function toFormEntity(v: {
+  name: string
+  genericName: string
+  sku: string
+  barcode: string | null
+  manufacturer: string | null
+  strength: string | null
+  drugSchedule: string
+  unitOfMeasure: string
+  tabsPerStrip: number
+  hsnCode: string
+  gstRate: number
+  mrp: number
+  costPrice: number
+  batchNumber: string
+  expiryDate: string
+  manufacturingDate: string
+  quantity: number
+  rack: string
+  rawOcrText: string
+}): WorkerExtractedEntity {
+  const drugSchedule = (v.drugSchedule || 'NONE') as WorkerExtractedEntity['drugSchedule']
+  return {
+    name: v.name,
+    brandName: v.name || null,
+    genericName: v.genericName || null,
+    composition: v.genericName || null,
+    strength: v.strength,
+    sku: v.sku,
+    barcode: v.barcode,
+    additionalBarcodes: [],
+    manufacturer: v.manufacturer,
+    drugSchedule,
+    isPrescriptionRequired: ['H', 'H1', 'X'].includes(drugSchedule),
+    unitOfMeasure: v.unitOfMeasure,
+    tabsPerStrip: v.tabsPerStrip,
+    packSize:
+      v.tabsPerStrip > 0
+        ? `${v.tabsPerStrip} ${v.unitOfMeasure === 'Strip' ? 'Tablets' : v.unitOfMeasure}`
+        : '',
+    hsnCode: v.hsnCode,
+    gstRate: v.gstRate,
+    cgstRate: v.gstRate / 2,
+    sgstRate: v.gstRate / 2,
+    igstRate: v.gstRate,
+    isGstExempt: false,
+    mrp: v.mrp,
+    ptr: 0,
+    costPrice: v.costPrice,
+    minStockLevel: 10,
+    reorderLevel: 20,
+    rawOcrText: v.rawOcrText,
+    initialBatch: {
+      batchNumber: v.batchNumber,
+      expiryDate: v.expiryDate,
+      manufacturingDate: v.manufacturingDate || null,
+      quantity: v.quantity,
+      purchasePrice: v.costPrice,
+      mrp: v.mrp,
+      rack: v.rack,
+    },
+  }
+}
+
 export function AiStripScannerModal({
   open,
   onOpenChange,
@@ -178,6 +247,8 @@ export function AiStripScannerModal({
 
   const [scanResult, setScanResult] = useState<StripScanAnalysisResult | null>(null)
   const [workerResult, setWorkerResult] = useState<MultiThreadScanResult | null>(null)
+  // Sample text from the Demo tab or the simulator. Never saved.
+  const [isSample, setIsSample] = useState(false)
 
   // High-Speed Camera Devices & Profiles
   const [videoDevices, setVideoDevices] = useState<{ deviceId: string; label: string }[]>([])
@@ -198,11 +269,11 @@ export function AiStripScannerModal({
   const [editMfg, setEditMfg] = useState('')
   const [editMrp, setEditMrp] = useState('')
   const [editCost, setEditCost] = useState('')
-  const [editQuantity, setEditQuantity] = useState('10')
+  const [editQuantity, setEditQuantity] = useState('')
   const [editRack, setEditRack] = useState('RECEIVING')
-  const [editSchedule, setEditSchedule] = useState('NONE')
+  const [editSchedule, setEditSchedule] = useState('')
   const [editUom, setEditUom] = useState('Strip')
-  const [editTabsPerStrip, setEditTabsPerStrip] = useState(10)
+  const [editTabsPerStrip, setEditTabsPerStrip] = useState(0)
   const [editHsn, setEditHsn] = useState('3004')
   const [editGst, setEditGst] = useState(12)
 
@@ -215,16 +286,7 @@ export function AiStripScannerModal({
       playBarcodeBeep()
       toast.success(`Hardware Barcode Gun Scanned: ${scannedBarcode}`)
 
-      // Check if matches preset or analyze barcode text
-      const match = PRESET_SCANS.find((p) => p.text.includes(scannedBarcode))
-      if (match) {
-        handleAnalyzeText(match.text, match.surface)
-      } else {
-        handleAnalyzeText(
-          `BARCODE: ${scannedBarcode}\nB.No. BT-${Date.now().toString().slice(-6)}\nMRP: Rs. 100.00\n10 Tablets`,
-          surfaceType
-        )
-      }
+      handleAnalyzeText(`BARCODE: ${scannedBarcode}`, surfaceType)
     },
   })
 
@@ -305,10 +367,9 @@ export function AiStripScannerModal({
         toast.success(`Optical camera connected (${cameraProfile.replace(/_/g, ' ')})`)
       }
     } catch (err: any) {
-      console.warn('[Camera] Physical camera unavailable, engaging high-speed simulator fallback:', err?.message)
-      setCameraError(err?.message || 'Physical camera stream unavailable.')
-      // Auto-fallback to simulator so user is never blocked!
-      startSimulator()
+      console.warn('[Camera] Physical camera unavailable:', err?.message)
+      setCameraActive(false)
+      setCameraError('Camera did not open. Allow the camera, or use the Upload Photo tab.')
     }
   }
 
@@ -374,7 +435,7 @@ export function AiStripScannerModal({
     // 1. If running simulated optical stream, use simulated packaging sample
     if (isSimulatedStream) {
       toast.info('Captured simulated optical frame. Processing...')
-      await handleAnalyzeText(PRESET_SCANS[0].text, surfaceType)
+      await handleAnalyzeText(PRESET_SCANS[0].text, surfaceType, true)
       return
     }
 
@@ -424,6 +485,20 @@ export function AiStripScannerModal({
     }
   }
 
+  // Take over name, code and rack from the catalogue, only when it is this very medicine
+  const applyCatalogMatch = (
+    match: StripScanAnalysisResult['matchedProduct'],
+    name: string,
+    batchNumber: string | null
+  ) => {
+    if (!match || !isSameMedicine(match, { name, batchNumber })) return
+    setEditName(match.name)
+    setEditSku(match.sku)
+    if (match.genericName) setEditGeneric(match.genericName)
+    if (match.rack) setEditRack(match.rack)
+    if (match.tabsPerStrip) setEditTabsPerStrip((read) => read || match.tabsPerStrip || 0)
+  }
+
   // Apply structured entity and matched product into editable state
   const applyExtractedData = (
     entity: any,
@@ -431,38 +506,26 @@ export function AiStripScannerModal({
     analysisData?: any
   ) => {
     const brand = entity.brandName || entity.name || ''
+    setIsSample(false)
+    setWorkerResult(null)
     setEditName(brand)
     setEditGeneric(entity.genericComposition || entity.genericName || '')
     setEditSku(entity.sku || '')
-    setEditBatch(
-      entity.batchNumber || entity.initialBatch?.batchNumber || `BT-${Date.now().toString().slice(-6)}`
-    )
-    setEditExpiry(entity.expiryDate || entity.initialBatch?.expiryDate || '2028-12-31')
-    setEditMfg(entity.manufacturingDate || entity.initialBatch?.manufacturingDate || '')
-    setEditMrp(String(entity.mrp || 100))
-    setEditCost(
-      String(
-        entity.costPrice ||
-          Math.round((parseFloat(entity.mrp || 100) * 0.72) * 100) / 100
-      )
-    )
-    setEditQuantity(String(entity.tabsPerStrip || entity.initialBatch?.quantity || 10))
-    setEditRack(entity.rack || 'RECEIVING')
-    setEditSchedule(entity.drugSchedule || 'NONE')
+    setEditBatch(entity.batchNumber || '')
+    setEditExpiry(entity.expiryDate || '')
+    setEditMfg(entity.manufacturingDate || '')
+    setEditMrp(entity.mrp ? String(entity.mrp) : '')
+    setEditCost('')
+    setEditQuantity('')
+    setEditRack('RECEIVING')
+    setEditSchedule(entity.drugSchedule === 'NONE' ? '' : entity.drugSchedule || '')
     setEditUom(entity.unitOfMeasure || 'Strip')
-    setEditTabsPerStrip(entity.tabsPerStrip || 10)
+    setEditTabsPerStrip(entity.tabsPerStrip || 0)
     setEditHsn(entity.hsnCode || '3004')
     setEditGst(entity.gstRate || 12)
 
     if (matchedProduct) {
-      const isExact =
-        matchedProduct.name.toLowerCase().trim() === brand.toLowerCase().trim()
-      if (isExact) {
-        setEditName(matchedProduct.name)
-        setEditSku(matchedProduct.sku)
-      }
-      if (matchedProduct.genericName) setEditGeneric(matchedProduct.genericName)
-      if (matchedProduct.rack) setEditRack(matchedProduct.rack)
+      applyCatalogMatch(matchedProduct, brand, entity.batchNumber)
     }
 
     if (analysisData) {
@@ -497,52 +560,28 @@ export function AiStripScannerModal({
             )
             applyExtractedData(data.entity, data.matchedProduct, data)
             if (!onApplyToForm && !data.matchedProduct && typeof window !== 'undefined') {
-              const rawName = data.entity.brandName || data.entity.name || 'Scanned Product'
-              const cleanSku =
-                data.entity.sku ||
-                rawName
-                  .toUpperCase()
-                  .replace(/[^A-Z0-9]+/g, '-')
-                  .replace(/^-|-$/g, '')
-                  .slice(0, 18) ||
-                `SKU-${Date.now().toString().slice(-6)}`
-              const pendingEntity: WorkerExtractedEntity = {
-                name: rawName,
-                brandName: rawName,
-                genericName: data.entity.genericComposition || data.entity.genericName || rawName,
-                sku: cleanSku,
-                barcode: data.entity.barcode || '',
-                additionalBarcodes: [],
-                manufacturer: data.entity.manufacturer || '',
-                composition: data.entity.genericComposition || '',
-                strength: data.entity.strength || null,
-                drugSchedule: data.entity.drugSchedule || 'NONE',
-                isPrescriptionRequired: ['H', 'H1', 'X'].includes(data.entity.drugSchedule || 'NONE'),
-                unitOfMeasure: data.entity.unitOfMeasure || 'Strip',
-                tabsPerStrip: data.entity.tabsPerStrip || 10,
-                packSize: data.entity.packSize || `${data.entity.tabsPerStrip || 10} Units`,
-                hsnCode: data.entity.hsnCode || '3004',
-                gstRate: data.entity.gstRate || 12,
-                cgstRate: (data.entity.gstRate || 12) / 2,
-                sgstRate: (data.entity.gstRate || 12) / 2,
-                igstRate: data.entity.gstRate || 12,
-                isGstExempt: false,
-                mrp: Number(data.entity.mrp) || 100,
-                ptr: Math.round((Number(data.entity.mrp) || 100) * 0.72 * 100) / 100,
-                costPrice: Math.round((Number(data.entity.mrp) || 100) * 0.65 * 100) / 100,
-                minStockLevel: 10,
-                reorderLevel: 20,
-                rawOcrText: data.rawText || rawName,
-                initialBatch: {
-                  batchNumber: data.entity.batchNumber || `BT-${Date.now().toString().slice(-6)}`,
-                  expiryDate: data.entity.expiryDate || '2028-12-31',
-                  manufacturingDate: data.entity.manufacturingDate || null,
-                  quantity: 10,
-                  purchasePrice: Math.round((Number(data.entity.mrp) || 100) * 0.65 * 100) / 100,
-                  mrp: Number(data.entity.mrp) || 100,
-                  rack: 'A1-SHELF-01',
-                },
-              }
+              const read = data.entity
+              const pendingEntity = toFormEntity({
+                name: read.brandName || read.name || '',
+                genericName: read.genericComposition || '',
+                sku: read.sku || '',
+                barcode: read.barcode || null,
+                manufacturer: read.manufacturer || null,
+                strength: read.strength || null,
+                drugSchedule: read.drugSchedule || 'NONE',
+                unitOfMeasure: 'Strip',
+                tabsPerStrip: read.tabsPerStrip || 0,
+                hsnCode: read.hsnCode || '3004',
+                gstRate: read.gstRate || 12,
+                mrp: Number(read.mrp) || 0,
+                costPrice: 0,
+                batchNumber: read.batchNumber || '',
+                expiryDate: read.expiryDate || '',
+                manufacturingDate: read.manufacturingDate || '',
+                quantity: 0,
+                rack: '',
+                rawOcrText: data.rawText || '',
+              })
               window.sessionStorage.setItem('pending_scanned_product', JSON.stringify(pendingEntity))
               onOpenChange(false)
               router.push('/products/new?fromScan=1')
@@ -565,7 +604,11 @@ export function AiStripScannerModal({
   }
 
   // Process text through Multi-Thread Web Worker & AI Scanner API
-  const handleAnalyzeText = async (text: string, surface: PackagingSurfaceType) => {
+  const handleAnalyzeText = async (
+    text: string,
+    surface: PackagingSurfaceType,
+    sample = false
+  ) => {
     if (!text || !text.trim()) {
       toast.error('Please provide medicine strip text or scan a barcode.')
       return
@@ -575,20 +618,11 @@ export function AiStripScannerModal({
     try {
       playBarcodeBeep()
 
-      // 1. Run Multi-Thread Web Worker (with instant synchronous fallback)
-      let workerRes: MultiThreadScanResult
-      try {
-        const workerClient = getScannerWorkerClient()
-        workerRes = await workerClient.processStripMultiThreaded(text, surface)
-      } catch {
-        const fb = executeWorkerPharmaScan(text, surface)
-        workerRes = {
-          ...fb,
-          threadExecutionTimeMs: 1,
-          isMultiThreaded: false,
-          workerThread: 'MainThreadFallback',
-        }
-      }
+      // An older scan must not lend its product or barcode to this one
+      setScanResult(null)
+      setIsSample(sample)
+
+      const workerRes = await getScannerWorkerClient().processStripMultiThreaded(text, surface)
       setWorkerResult(workerRes)
 
       const entity = workerRes.entity
@@ -600,15 +634,17 @@ export function AiStripScannerModal({
       setEditBatch(entity.initialBatch.batchNumber)
       setEditExpiry(entity.initialBatch.expiryDate)
       setEditMfg(entity.initialBatch.manufacturingDate || '')
-      setEditMrp(String(entity.mrp))
-      setEditCost(String(entity.costPrice))
-      setEditQuantity(String(entity.initialBatch.quantity || 10))
-      setEditRack(entity.initialBatch.rack || 'RECEIVING')
-      setEditSchedule(entity.drugSchedule)
+      setEditMrp(entity.mrp ? String(entity.mrp) : '')
+      setEditCost('')
+      setEditQuantity('')
+      setEditRack('RECEIVING')
+      setEditSchedule(entity.drugSchedule === 'NONE' ? '' : entity.drugSchedule)
       setEditUom(entity.unitOfMeasure)
       setEditTabsPerStrip(entity.tabsPerStrip)
       setEditHsn(entity.hsnCode)
       setEditGst(entity.gstRate)
+
+      let found = Boolean(entity.name)
 
       // 2. Query backend to match existing PostgreSQL catalog items
       try {
@@ -622,19 +658,9 @@ export function AiStripScannerModal({
           if (json.success && json.data) {
             const data = json.data as StripScanAnalysisResult
             setScanResult(data)
-            if (data.matchedProduct) {
-              const isExact =
-                data.matchedProduct.name.toLowerCase().trim() === entity.name.toLowerCase().trim()
-              if (isExact) {
-                setEditName(data.matchedProduct.name)
-                setEditSku(data.matchedProduct.sku)
-              }
-              if (data.matchedProduct.genericName && (!editGeneric || isExact)) {
-                setEditGeneric(data.matchedProduct.genericName)
-              }
-              if (data.matchedProduct.rack) {
-                setEditRack(data.matchedProduct.rack)
-              }
+            if (isSameMedicine(data.matchedProduct, { name: entity.name, batchNumber: entity.initialBatch.batchNumber })) {
+              found = true
+              applyCatalogMatch(data.matchedProduct, entity.name, entity.initialBatch.batchNumber)
             }
           }
         }
@@ -642,9 +668,19 @@ export function AiStripScannerModal({
         // Non-blocking: background worker provides instant local analysis
       }
 
+      if (!found) {
+        playBarcodeErrorSound()
+        toast.warning(
+          entity.barcode
+            ? `Barcode ${entity.barcode} is not in your medicine list. Type the details from the pack.`
+            : STRIP_UNREADABLE_MESSAGE
+        )
+        return
+      }
+
       toast.success(
-        `Strip recognized: ${entity.name}`,
-        `SKU: ${entity.sku} (${workerRes.threadExecutionTimeMs}ms in background worker)`
+        `Strip read: ${entity.name || 'medicine found by barcode'}`,
+        'Check every field with the pack.'
       )
     } catch (err: any) {
       playBarcodeErrorSound()
@@ -654,10 +690,32 @@ export function AiStripScannerModal({
     }
   }
 
+  const sameMedicine = isSameMedicine(scanResult?.matchedProduct, {
+    name: editName,
+    batchNumber: editBatch,
+  })
+    ? scanResult?.matchedProduct
+    : null
+
+  const missingFields = missingStripFields({
+    productName: editName,
+    batchNumber: editBatch,
+    expiryDate: editExpiry,
+    mrp: parseFloat(editMrp),
+    purchasePrice: parseFloat(editCost),
+    tabsPerStrip: editTabsPerStrip,
+    quantityToAdd: parseInt(editQuantity, 10),
+  })
+  if (!editSchedule && !sameMedicine) missingFields.push('drug schedule')
+
   // Commit scanned strip to PostgreSQL Inventory
   const handleCommitInventory = async () => {
-    if (!editName.trim() || !editBatch.trim()) {
-      toast.error('Product name and batch number are required.')
+    if (isSample) {
+      toast.error('This is a sample. It cannot be saved to stock.')
+      return
+    }
+    if (missingFields.length > 0) {
+      toast.error(`Fill in from the pack first: ${missingFields.join(', ')}`)
       return
     }
 
@@ -667,24 +725,23 @@ export function AiStripScannerModal({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          productId: scanResult?.matchedProduct?.id,
-          isNewProduct: !scanResult?.matchedProduct,
+          productId: sameMedicine?.id,
+          isNewProduct: !sameMedicine,
           productName: editName.trim(),
           genericName: editGeneric.trim() || null,
-          sku: editSku.trim() || scanResult?.matchedProduct?.sku,
+          sku: editSku.trim() || sameMedicine?.sku,
           barcode: workerResult?.entity.barcode || scanResult?.entity.barcode || null,
           manufacturer: workerResult?.entity.manufacturer || scanResult?.entity.manufacturer || null,
           rack: editRack.trim() || 'RECEIVING',
           drugSchedule: editSchedule || 'NONE',
           unitOfMeasure: editUom || 'Strip',
-          tabsPerStrip: editTabsPerStrip || 10,
+          tabsPerStrip: editTabsPerStrip,
           batchNumber: editBatch.trim().toUpperCase(),
-          expiryDate: editExpiry || '2028-12-31',
+          expiryDate: editExpiry,
           manufacturingDate: editMfg || null,
-          mrp: parseFloat(editMrp) || 100,
-          purchasePrice:
-            parseFloat(editCost) || Math.round((parseFloat(editMrp) || 100) * 0.72 * 100) / 100,
-          quantityToAdd: parseInt(editQuantity, 10) || 10,
+          mrp: parseFloat(editMrp),
+          purchasePrice: parseFloat(editCost),
+          quantityToAdd: parseInt(editQuantity, 10),
         }),
       })
 
@@ -712,47 +769,36 @@ export function AiStripScannerModal({
   const handleApplyToForm = () => {
     if (!workerResult && !scanResult) return
 
-    const entityToApply: WorkerExtractedEntity = workerResult?.entity || {
-      name: editName,
-      brandName: editName,
-      genericName: editGeneric,
-      composition: editGeneric,
-      strength: null,
-      sku: editSku,
-      barcode: null,
-      additionalBarcodes: [],
-      manufacturer: null,
-      drugSchedule: (editSchedule as any) || 'NONE',
-      isPrescriptionRequired: editSchedule === 'H' || editSchedule === 'H1' || editSchedule === 'X',
+    if (isSample) {
+      toast.error('This is a sample. It cannot be used.')
+      return
+    }
+
+    const entityToApply = toFormEntity({
+      name: editName.trim(),
+      genericName: editGeneric.trim(),
+      sku: editSku.trim(),
+      barcode: workerResult?.entity.barcode || scanResult?.entity.barcode || null,
+      manufacturer: workerResult?.entity.manufacturer || scanResult?.entity.manufacturer || null,
+      strength: workerResult?.entity.strength || scanResult?.entity.strength || null,
+      drugSchedule: editSchedule,
       unitOfMeasure: editUom || 'Strip',
-      tabsPerStrip: editTabsPerStrip || 10,
-      packSize: `${editTabsPerStrip || 10} ${editUom || 'Tablets'}`,
+      tabsPerStrip: editTabsPerStrip,
       hsnCode: editHsn || '3004',
       gstRate: editGst || 12,
-      cgstRate: (editGst || 12) / 2,
-      sgstRate: (editGst || 12) / 2,
-      igstRate: editGst || 12,
-      isGstExempt: false,
-      mrp: parseFloat(editMrp) || 100,
-      ptr: (parseFloat(editMrp) || 100) * 0.72,
-      costPrice: parseFloat(editCost) || (parseFloat(editMrp) || 100) * 0.65,
-      minStockLevel: 10,
-      reorderLevel: 20,
-      rawOcrText: '',
-      initialBatch: {
-        batchNumber: editBatch,
-        expiryDate: editExpiry,
-        manufacturingDate: editMfg || null,
-        quantity: parseInt(editQuantity, 10) || 10,
-        purchasePrice: parseFloat(editCost) || 0,
-        mrp: parseFloat(editMrp) || 100,
-        rack: editRack,
-      },
-    }
+      mrp: parseFloat(editMrp) || 0,
+      costPrice: parseFloat(editCost) || 0,
+      batchNumber: editBatch.trim().toUpperCase(),
+      expiryDate: editExpiry,
+      manufacturingDate: editMfg,
+      quantity: parseInt(editQuantity, 10) || 0,
+      rack: editRack.trim(),
+      rawOcrText: workerResult?.entity.rawOcrText || '',
+    })
 
     if (onApplyToForm) {
       onApplyToForm(entityToApply)
-      toast.success('All SKU components and initial batch filled into form!')
+      toast.success('Filled into the form. Check it with the pack.')
       onOpenChange(false)
     } else if (typeof window !== 'undefined') {
       window.sessionStorage.setItem('pending_scanned_product', JSON.stringify(entityToApply))
@@ -916,7 +962,7 @@ export function AiStripScannerModal({
           {/* TAB 1: Presets */}
           <TabsContent value="presets" className="space-y-2.5 pt-2">
             <p className="text-xs text-muted-foreground">
-              Click any pharmaceutical strip to execute background multi-threaded OCR & SKU extraction:
+              Samples to try the scanner. A sample is never saved to stock.
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {PRESET_SCANS.map((preset, idx) => (
@@ -935,7 +981,7 @@ export function AiStripScannerModal({
                       size="sm"
                       onClick={() => {
                         setSurfaceType(preset.surface)
-                        handleAnalyzeText(preset.text, preset.surface)
+                        handleAnalyzeText(preset.text, preset.surface, true)
                       }}
                       disabled={analyzing}
                       className="h-7 text-xs px-2.5 bg-gradient-to-r from-violet-600 to-indigo-600 text-white font-medium shadow-xs"
@@ -1122,41 +1168,6 @@ export function AiStripScannerModal({
                 </div>
               )}
             </div>
-
-            {/* Quick Strip Match Chips */}
-            <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-xs">
-              <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
-                Quick Strip Match:
-              </span>
-              {[
-                {
-                  name: 'Betamox-CV',
-                  text: 'Betamox-CV\nAmoxycillin and Potassium Clavulanate Tablets IP\nB.No. 1020-0108\nMFG. 05/2026\nEXP. 04/2028\n10 TABS\nM.R.P. Rs. 204.50',
-                },
-                { name: 'Augmentin 625', text: PRESET_SCANS[0].text },
-                {
-                  name: 'Dolo 650',
-                  text: 'DOLO 650\nParacetamol Tablets IP 650 mg\nB.No. DL-6502\nMFG. 03/2025\nEXP. 02/2028\n15 Tablets\nMRP Rs. 33.60',
-                },
-                { name: 'Pan 40', text: PRESET_SCANS[3].text },
-                {
-                  name: 'Azithral 500',
-                  text: PRESET_SCANS[4]?.text || 'AZITHRAL 500\nAzithromycin Tablets IP 500 mg\nB.No. AZ-5012\nEXP. 12/2027\nMRP Rs. 119.50',
-                },
-              ].map((pill, pIdx) => (
-                <button
-                  key={pIdx}
-                  type="button"
-                  onClick={() => {
-                    playBarcodeBeep()
-                    handleAnalyzeText(pill.text, surfaceType)
-                  }}
-                  className="px-2 py-0.5 rounded-full text-[11px] bg-secondary hover:bg-indigo-100 hover:text-indigo-800 dark:hover:bg-indigo-950 dark:hover:text-indigo-300 border transition-colors font-medium cursor-pointer"
-                >
-                  + {pill.name}
-                </button>
-              ))}
-            </div>
           </TabsContent>
 
           {/* TAB 2: Upload Photo from Smartphone / PC */}
@@ -1170,7 +1181,7 @@ export function AiStripScannerModal({
                   Upload Smartphone Medicine Strip Photo
                 </h4>
                 <p className="text-xs text-muted-foreground max-w-md mx-auto">
-                  Smartphones have autofocus macro lenses and LED flash. Snap a photo of the strip with your phone, then upload it here. Gemini AI Vision extracts every SKU field, batch code, expiry, and MRP with 100% precision.
+                  Smartphones have autofocus macro lenses and LED flash. Snap a photo of the strip with your phone, then upload it here. Gemini AI Vision reads the name, batch, expiry and MRP. What it cannot read stays empty for you to fill in.
                 </p>
               </div>
 
@@ -1242,21 +1253,31 @@ export function AiStripScannerModal({
               </div>
               <div className="text-right">
                 <Badge className="bg-emerald-600 text-white text-xs font-semibold px-2">
-                  {workerResult?.confidence.overall || scanResult?.confidence.overall || 92}% Confidence
+                  {scanResult?.confidence.overall ?? workerResult?.confidence.overall ?? 0}% read
                 </Badge>
-                {scanResult?.matchedProduct ? (
+                {sameMedicine ? (
                   <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold block mt-0.5">
-                    {scanResult.matchedProduct.name.toLowerCase() === editName.toLowerCase()
-                      ? `Catalog Match: ${scanResult.matchedProduct.sku}`
-                      : `Salt Class: ${scanResult.matchedProduct.name}`}
+                    In your list: {sameMedicine.name}
                   </span>
                 ) : (
                   <Badge variant="outline" className="text-[10px] bg-blue-500/10 text-blue-600 border-blue-500/30 mt-0.5">
-                    NEW MEDICINE AUTO-PROVISION
+                    NEW MEDICINE
                   </Badge>
                 )}
               </div>
             </div>
+
+            {isSample ? (
+              <p role="alert" className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs font-semibold text-amber-900 dark:text-amber-200">
+                Sample only. This cannot be saved to stock.
+              </p>
+            ) : (
+              missingFields.length > 0 && (
+                <p role="alert" className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-2.5 text-xs text-amber-900 dark:text-amber-200">
+                  <strong>Fill in from the pack before saving:</strong> {missingFields.join(', ')}.
+                </p>
+              )
+            )}
 
             {/* Editable Form Grid */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
@@ -1342,6 +1363,65 @@ export function AiStripScannerModal({
               </div>
 
               <div>
+                <Label
+                  htmlFor="strip-cost"
+                  className="text-[11px] font-semibold text-muted-foreground block mb-1"
+                >
+                  Purchase Price (per Pack) *
+                </Label>
+                <Input
+                  id="strip-cost"
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  value={editCost}
+                  onChange={(e) => setEditCost(e.target.value)}
+                  placeholder="From your bill"
+                  className="h-8 text-xs font-mono"
+                />
+              </div>
+
+              <div>
+                <Label
+                  htmlFor="strip-tabs"
+                  className="text-[11px] font-semibold text-muted-foreground block mb-1"
+                >
+                  Tablets per Strip *
+                </Label>
+                <Input
+                  id="strip-tabs"
+                  type="number"
+                  min="1"
+                  value={editTabsPerStrip || ''}
+                  onChange={(e) => setEditTabsPerStrip(parseInt(e.target.value, 10) || 0)}
+                  placeholder="1 for syrup or vial"
+                  className="h-8 text-xs font-mono"
+                />
+              </div>
+
+              <div>
+                <Label
+                  htmlFor="strip-schedule"
+                  className="text-[11px] font-semibold text-muted-foreground block mb-1"
+                >
+                  Drug Schedule *
+                </Label>
+                <select
+                  id="strip-schedule"
+                  value={editSchedule}
+                  onChange={(e) => setEditSchedule(e.target.value)}
+                  className="h-8 w-full rounded-md border border-input bg-background px-2 text-xs"
+                >
+                  <option value="">Choose from the pack</option>
+                  <option value="NONE">No schedule</option>
+                  <option value="G">Schedule G</option>
+                  <option value="H">Schedule H</option>
+                  <option value="H1">Schedule H1</option>
+                  <option value="X">Schedule X</option>
+                </select>
+              </div>
+
+              <div>
                 <Label className="text-[11px] font-semibold text-muted-foreground block mb-1">
                   Quantity to Ingest ({editUom}s) *
                 </Label>
@@ -1370,14 +1450,14 @@ export function AiStripScannerModal({
             <div className="flex flex-col sm:flex-row items-center justify-between gap-2.5 pt-3 border-t">
               <span className="text-[11px] text-muted-foreground flex items-center gap-1">
                 <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
-                Multi-thread OCR synthesized {editSku} in{' '}
-                {workerResult?.threadExecutionTimeMs || 8}ms
+                Check every field with the pack
               </span>
 
               <div className="flex items-center gap-2 w-full sm:w-auto">
                 <Button
                   size="sm"
                   variant="outline"
+                  disabled={isSample}
                   onClick={handleApplyToForm}
                   className="w-full sm:w-auto text-xs font-semibold gap-1.5"
                 >
@@ -1387,7 +1467,7 @@ export function AiStripScannerModal({
 
                 <Button
                   size="sm"
-                  disabled={committing}
+                  disabled={committing || isSample || missingFields.length > 0}
                   onClick={handleCommitInventory}
                   className="w-full sm:w-auto text-xs font-semibold gap-1.5 bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white shadow-sm"
                 >

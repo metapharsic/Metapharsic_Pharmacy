@@ -5,6 +5,7 @@ import { requirePermission } from '@/lib/auth/auth-helpers'
 import { requireOrgId } from '@/lib/auth/require-org-id'
 import { PERMISSIONS } from '@/lib/constants/permissions'
 import { commitScannedInventory } from '@/lib/scanner/auto-inventory-service'
+import { missingStripFields } from '@/lib/scanner/strip-check'
 import type { CommitInventoryScanInput } from '@/lib/scanner/strip-scanner-types'
 import { withService } from '@/lib/services/with-service'
 
@@ -15,13 +16,14 @@ async function handlePost(req: NextRequest) {
 
     const body = (await req.json()) as CommitInventoryScanInput
 
-    if (!body.productName || !body.batchNumber || !body.mrp || !body.quantityToAdd || body.quantityToAdd <= 0) {
+    const missing = missingStripFields(body)
+    if (missing.length > 0) {
       return NextResponse.json(
         {
           success: false,
           error: {
             code: 'VALIDATION',
-            message: 'productName, batchNumber, mrp, and quantityToAdd (> 0) are required',
+            message: `Fill in from the pack first: ${missing.join(', ')}. Nothing was saved.`,
           },
         },
         { status: 400 }

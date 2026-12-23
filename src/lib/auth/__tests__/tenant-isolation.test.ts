@@ -55,7 +55,10 @@ describe('commitScannedInventory tenant scope', () => {
     branchId: 'branch-of-org-b',
     productName: 'Paracetamol 500',
     batchNumber: 'B1',
+    expiryDate: '2028-08-31',
     mrp: 20,
+    purchasePrice: 14,
+    tabsPerStrip: 10,
     quantityToAdd: 10,
   } as never
 

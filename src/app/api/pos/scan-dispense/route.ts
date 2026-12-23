@@ -23,9 +23,8 @@ const scanDispenseSchema = z.object({
   genericName: z.string().nullable().optional(),
   strength: z.string().nullable().optional(),
   manufacturer: z.string().nullable().optional(),
-  expiryDate: z.string().optional(),
   mrp: z.number().positive('MRP must be positive'),
-  tabsPerStrip: z.number().int().min(1).default(10),
+  tabsPerStrip: z.number().int().min(1),
   tabsCut: z.number().int().min(1, 'Must cut at least 1 tablet'),
   paymentMethod: z.enum(['UPI', 'CASH', 'CREDIT']).default('UPI'),
   paymentReference: z.string().optional(),
@@ -33,7 +32,7 @@ const scanDispenseSchema = z.object({
   customerName: z.string().optional(),
   customerPhone: z.string().optional(),
   notes: z.string().optional(),
-})
+}).refine((input) => input.tabsCut <= input.tabsPerStrip, 'More tablets cut than the strip has')
 
 async function handlePost(req: NextRequest) {
   try {
@@ -80,97 +79,45 @@ async function handlePost(req: NextRequest) {
         ? Math.max(0, round2(input.cashTendered - lineTotal))
         : 0
 
-    const targetExpiry = input.expiryDate
-      ? new Date(input.expiryDate)
-      : new Date(Date.now() + 365 * 2 * 24 * 60 * 60 * 1000)
-
     // 3. Atomic Transaction for Cut-Strip Dispense & POS Bill
     const result = await prisma.$transaction(async (tx) => {
       await setTenantDbContext(tx, organizationId)
-      // A. Resolve or create Product
-      let productId = input.productId
-      let prodSku = `SKU-${Date.now().toString().slice(-6)}`
+      // A. The medicine and its batch must already be in stock. A sale never creates them.
+      const product = await tx.product.findFirst({
+        where: input.productId
+          ? { id: input.productId, organizationId }
+          : { organizationId, name: { equals: input.productName.trim(), mode: 'insensitive' } },
+        select: { id: true, sku: true, name: true },
+      })
+      if (!product) {
+        throw new Error(`${input.productName} is not in your medicine list. Add it to stock first.`)
+      }
+      const productId = product.id
+      const prodSku = product.sku
 
-      if (!productId) {
-        const existingProd = await tx.product.findFirst({
-          where: { organizationId, name: { contains: input.productName.split(' ')[0], mode: 'insensitive' } },
-        })
-        if (existingProd) {
-          productId = existingProd.id
-          prodSku = existingProd.sku
-        } else {
-          const defaultCategory = await tx.category.findFirst({
-            where: { organizationId, isActive: true },
-            select: { id: true },
-          })
-          const newProduct = await tx.product.create({
-            data: {
-              name: input.productName.trim(),
-              genericName: input.genericName?.trim() || null,
-              sku: prodSku,
-              unitOfMeasure: 'Strip',
-              tabsPerStrip: input.tabsPerStrip,
-              mrp: input.mrp,
-              drugSchedule: 'NONE',
-              createdById: user.id,
-              organizationId,
-              categories: defaultCategory
-                ? { create: [{ categoryId: defaultCategory.id }] }
-                : undefined,
-            },
-          })
-          productId = newProduct.id
-        }
-      } else {
-        const prod = await tx.product.findFirst({
-          where: { id: productId, organizationId },
-          select: { sku: true },
-        })
-        if (!prod) throw new Error('Forbidden: product not found in your organization')
-        prodSku = prod.sku
+      const batchNumber = input.batchNumber.trim().toUpperCase()
+      const stocked = await tx.batch.findFirst({
+        where: {
+          productId,
+          batchNumber: { equals: batchNumber, mode: 'insensitive' },
+          status: 'ACTIVE',
+          OR: [{ branchId }, { branchId: null }],
+        },
+      })
+      if (!stocked || stocked.quantity - stocked.reservedQuantity - stocked.soldQuantity < 1) {
+        throw new Error(`Batch ${batchNumber} of ${product.name} is not in stock. Nothing was billed.`)
       }
 
-      const purchaseCost = round2(input.mrp * 0.72)
-
-      // B. Resolve or upsert Batch
-      const batch = await tx.batch.upsert({
-        where: {
-          productId_batchNumber: {
-            productId,
-            batchNumber: input.batchNumber.trim().toUpperCase(),
-          },
-        },
-        create: {
-          productId,
-          batchNumber: input.batchNumber.trim().toUpperCase(),
-          expiryDate: targetExpiry,
-          mrp: input.mrp,
-          purchasePrice: purchaseCost,
-          quantity: 50, // default receiving buffer if new
-          soldQuantity: 1,
-          status: 'ACTIVE',
-          branchId,
-        },
-        update: {
-          soldQuantity: { increment: 1 },
-        },
+      // B. Take one strip from the batch
+      const batch = await tx.batch.update({
+        where: { id: stocked.id },
+        data: { soldQuantity: { increment: 1 } },
       })
 
       // C. Deduct branch aggregate Inventory
-      const inventory = await tx.inventory.upsert({
-        where: {
-          productId_branchId: {
-            productId,
-            branchId,
-          },
-        },
-        create: {
-          productId,
-          branchId,
-          totalQuantity: 49,
-          availableQuantity: 49,
-        },
-        update: {
+      const inventory = await tx.inventory.update({
+        where: { productId_branchId: { productId, branchId } },
+        data: {
           totalQuantity: { decrement: 1 },
           availableQuantity: { decrement: 1 },
         },
@@ -234,7 +181,7 @@ async function handlePost(req: NextRequest) {
         data: {
           saleId: sale.id,
           productId,
-          productName: input.productName,
+          productName: product.name,
           productSku: prodSku,
           quantity: input.tabsCut,
           unitPrice: pricePerTab,
@@ -291,11 +238,11 @@ async function handlePost(req: NextRequest) {
       return {
         saleId: sale.id,
         invoiceNumber: sale.invoiceNumber,
-        productName: input.productName,
+        productName: product.name,
         genericName: input.genericName,
         strength: input.strength,
         batchNumber: batch.batchNumber,
-        expiryDate: targetExpiry.toISOString().slice(0, 10),
+        expiryDate: batch.expiryDate.toISOString().slice(0, 10),
         tabsPerStrip: input.tabsPerStrip,
         tabsCut: input.tabsCut,
         pricePerTab,
