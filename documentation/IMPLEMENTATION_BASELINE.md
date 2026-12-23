@@ -492,7 +492,7 @@ Owner decision 23 Dec 2026: keep the Gemini key for bill scan, and stop the made
 - **Also fixed:** strength cut from the name (TELMA 40 became TELMA), 0 % GST turned into 12 %, CSV and Excel expiry dates, counter camera showing sample medicines when it recognised nothing.
 - **Tests:** `no-invented-bill-data.test.ts`, `scan-routes.test.ts`. Gemini answers are simulated; no real Gemini call was made.
 
-### Strip scan: no made-up data (Dec 23, 2026) — **CODE READY, NOT ON LIVE**
+### Strip scan: no made-up data (Dec 23, 2026) — **ON LIVE (d7c8ae2)**
 
 Same rule as the bill scan, for the strip scanner (Products, Stock count) and the counter strip scanner (POS, F9).
 
@@ -505,10 +505,10 @@ Same rule as the bill scan, for the strip scanner (Products, Stock count) and th
 - **Photo without Gemini** no longer hangs (tesseract worker path).
 - **Tests:** `no-invented-strip-data.test.ts`, `scan-routes.test.ts`, `scan-dispense-route.test.ts`. No real Gemini call was made.
 
-### SuperAdmin shop list and country safety (Dec 23, 2026) — **CODE READY, NOT ON LIVE**
+### SuperAdmin shop list and country safety (Dec 23, 2026) — **ON LIVE (d7c8ae2)**
 
 - **Onboarding tab** also lists shops already onboarded, with an "Open shop" button. Before, it showed only applications, so shops made with "Onboard Chemist Shop" looked missing.
-- **"Provision Main Store"** works only on the shop with code `DEFAULT`, and the button is hidden without one. Before, it took the oldest customer shop and rewrote its country, currency, timezone and tax settings. On live this moved an Indian shop to Oman.
+- **"Provision Main Store"** works only on the shop with code `DEFAULT`, and the button is hidden without one. Before, it took the oldest customer shop and rewrote its country, currency, timezone and tax settings. On live an Indian shop was moved to Oman, most likely by this button; it was set back on 23 Dec.
 - **Create staff:** the shop list is filled again (it read the wrong field, so every new staff member got a new shop). Staff added to an existing shop never change that shop's country, currency or tax.
 - Search on the shops tab no longer crashes when a shop has no code.
 - **Tests:** `provision-main-dispensary.test.ts`, `onboarding-safety.integration.test.ts`.
