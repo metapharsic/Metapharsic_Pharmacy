@@ -49,7 +49,10 @@ export const commitPurchaseItemSchema = z.object({
   hsnCode: z.string().optional(),
   isNewProduct: z.boolean().optional(),
   batchNumber: z.string().min(1, 'Batch number is required'),
-  expiryDate: z.string().min(1, 'Expiry date is required'),
+  expiryDate: z
+    .string()
+    .min(1, 'Expiry date is required')
+    .refine((value) => !isNaN(new Date(value).getTime()), 'Expiry date is not valid'),
   billedQuantity: z.number().min(0, 'Billed quantity must be non-negative'),
   freeQuantity: z.number().min(0).default(0).optional(),
   unitCost: z.number().min(0, 'Unit cost must be non-negative'),

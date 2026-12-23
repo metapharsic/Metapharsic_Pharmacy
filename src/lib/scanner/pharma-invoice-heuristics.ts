@@ -50,6 +50,8 @@ export interface ExtractedFinancials {
   totalAmount: number
   isReconciled: boolean
   reconciliationVariance: number
+  /** True when the total was read from the bill, not added up from the lines. */
+  totalRead?: boolean
 }
 
 export interface ParsedInvoiceData {
@@ -196,7 +198,7 @@ export function parsePharmaDate(raw: string | undefined | null): string | null {
  * Normalizes general invoice dates (e.g. DD/MM/YYYY) to ISO YYYY-MM-DD
  */
 export function normalizeInvoiceDate(raw: string | undefined | null): string {
-  if (!raw) return new Date().toISOString().slice(0, 10)
+  if (!raw) return ''
   const trimmed = raw.trim()
 
   if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed
@@ -215,7 +217,7 @@ export function normalizeInvoiceDate(raw: string | undefined | null): string {
     return parsed.toISOString().slice(0, 10)
   }
 
-  return new Date().toISOString().slice(0, 10)
+  return ''
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -433,10 +435,6 @@ function tryParseItemFromLine(
     }
   }
 
-  if (!batchNumber) {
-    batchNumber = `BATCH-${index}`
-  }
-
   // Numbers parsing from afterExpiry (quantities, rates, taxes, totals)
   const numbersInAfter = afterWords
     .map((w) => w.replace(/[^\d\.]/g, ''))
@@ -444,7 +442,7 @@ function tryParseItemFromLine(
     .map(Number)
     .filter((n) => !isNaN(n))
 
-  let billedQuantity = 1
+  let billedQuantity = 0
   let freeQuantity = 0
   let unitCost = 0
   let mrp = 0
@@ -469,7 +467,7 @@ function tryParseItemFromLine(
 
     if (numbersAfterScheme.length >= 2) {
       unitCost = numbersAfterScheme[0] || 0
-      mrp = numbersAfterScheme[1] || round2(unitCost * 1.35)
+      mrp = numbersAfterScheme[1] || 0
       if (numbersAfterScheme.length >= 5) {
         discountPercent = numbersAfterScheme[2] || 0
         taxPercent = numbersAfterScheme[3] || 12
@@ -486,13 +484,12 @@ function tryParseItemFromLine(
       }
     } else if (numbersAfterScheme.length === 1) {
       unitCost = numbersAfterScheme[0] || 0
-      mrp = round2(unitCost * 1.35)
     }
   } else if (numbersInAfter.length >= 2) {
     // If standard table columns: Qty, Free, Rate, MRP, ...
     // Preserve 0 for free promotional items (do not coerce 0 to 1 via || 1)
     const parsedBilled = Math.floor(numbersInAfter[0])
-    billedQuantity = !isNaN(parsedBilled) ? Math.max(0, parsedBilled) : 1
+    billedQuantity = !isNaN(parsedBilled) ? Math.max(0, parsedBilled) : 0
 
     if (numbersInAfter.length >= 4) {
       const parsedFree = Math.floor(numbersInAfter[1])
@@ -516,7 +513,7 @@ function tryParseItemFromLine(
       }
     } else {
       unitCost = numbersInAfter[1] || 0
-      mrp = numbersInAfter[2] || round2(unitCost * 1.35)
+      mrp = numbersInAfter[2] || 0
     }
   }
 
@@ -560,11 +557,6 @@ function tryParseItemFromLine(
   const alphabetCount = rawDescription.replace(/[^A-Za-z]/g, '').length
   if (alphabetCount < 3) {
     return null
-  }
-
-  // Ensure MRP >= unitCost
-  if (mrp === 0 || mrp < unitCost) {
-    mrp = round2(unitCost > 0 ? unitCost * 1.35 : 100)
   }
 
   // Financial calculations for the line
@@ -628,7 +620,7 @@ export function parseInvoiceHeader(text: string): {
   }
 
   // 3. Supplier Name: Scan initial 8 lines, skipping generic invoice banners
-  let rawName = 'UNKNOWN PHARMA DISTRIBUTOR'
+  let rawName = ''
   for (let i = 0; i < Math.min(lines.length, 8); i++) {
     const line = lines[i]
     const upper = line.toUpperCase()
@@ -656,7 +648,7 @@ export function parseInvoiceHeader(text: string): {
 
   // 4. Invoice Number
   const invMatch = text.match(INVOICE_NUMBER_REGEX)
-  const invoiceNumber = invMatch ? invMatch[1].trim() : `INV-${Date.now().toString().slice(-6)}`
+  const invoiceNumber = invMatch ? invMatch[1].trim() : ''
 
   // 5. Invoice Date
   const dateMatch = text.match(INVOICE_DATE_REGEX)
@@ -738,6 +730,7 @@ export function reconcileFinancials(
     discountAmount,
     roundOff,
     totalAmount: effectiveGrandTotal,
+    totalRead: extractedGrandTotal > 0,
     isReconciled,
     reconciliationVariance,
   }
@@ -784,7 +777,7 @@ export function parsePharmaInvoiceText(text: string): ParsedInvoiceData {
   let score = 0.2 // baseline for text presence
   if (supplier.gstin) score += 0.25
   if (supplier.dlNumber) score += 0.15
-  if (invoice.invoiceNumber && !invoice.invoiceNumber.startsWith('INV-')) score += 0.1
+  if (invoice.invoiceNumber) score += 0.1
   if (items.length > 0) score += 0.15
   if (financials.isReconciled) score += 0.15
 

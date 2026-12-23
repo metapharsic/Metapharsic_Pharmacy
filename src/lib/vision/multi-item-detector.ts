@@ -48,7 +48,7 @@ export interface MultiItemDetectionResult {
   hasCutStrips: boolean
   hasPrescriptionDrugs: boolean
   estimatedTotal: number
-  engine: 'GEMINI_MULTIMODAL_VLM' | 'LOCAL_EDGE_SEGMENTER' | 'PRESET_CALIBRATED_SAMPLE'
+  engine: 'GEMINI_MULTIMODAL_VLM' | 'NOT_RECOGNISED' | 'PRESET_CALIBRATED_SAMPLE'
   processedAt: string
 }
 
@@ -358,7 +358,7 @@ Return strictly a JSON array with no markdown formatting:
 
   /**
    * Main entry point: detects items on counter frame.
-   * Prioritizes Cloud Multimodal Vision (Gemini 2.5 Flash), falling back to calibrated fixtures or edge segmenter.
+   * Prioritizes Cloud Multimodal Vision (Gemini 2.5 Flash), and an empty list when nothing is recognised.
    */
   static async detectCounterItems(
     imageBuffer: Buffer,
@@ -396,16 +396,14 @@ Return strictly a JSON array with no markdown formatting:
       }
     }
 
-    // 3. Fallback: Return standard calibrated multi-item tray
-    const fallbackItems = DEMO_COUNTER_SAMPLES['multi-item-tray']
-    const estTotal = fallbackItems.reduce((acc, it) => acc + (it.proRataPricing?.lineTotal || it.mrp || 0), 0)
+    // 3. Nothing recognised. Never answer with sample medicines: they would go on a real bill.
     return {
-      items: fallbackItems,
-      totalItemsCount: fallbackItems.length,
-      hasCutStrips: true,
-      hasPrescriptionDrugs: true,
-      estimatedTotal: Math.round(estTotal * 100) / 100,
-      engine: 'LOCAL_EDGE_SEGMENTER',
+      items: [],
+      totalItemsCount: 0,
+      hasCutStrips: false,
+      hasPrescriptionDrugs: false,
+      estimatedTotal: 0,
+      engine: 'NOT_RECOGNISED',
       processedAt: new Date().toISOString(),
     }
   }

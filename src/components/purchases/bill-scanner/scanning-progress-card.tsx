@@ -164,7 +164,7 @@ export function ScanningProgressCard({
                   {currentStage === 'ocr' && 'Thread 2: Extracting OCR characters & text layers via neural vision stream...'}
                   {currentStage === 'extracting' && 'Thread 3: Segmenting tabular formulation lines, batch codes & expiry dates...'}
                   {currentStage === 'matching' && 'Thread 4 & 5: Matching inventory catalog & computing Merkle audit root...'}
-                  {currentStage === 'ready' && 'All line items, batches, PTR/MRP margins and statutory taxes loaded successfully.'}
+                  {currentStage === 'ready' && 'Check every line against the bill before saving.'}
                 </p>
                 {currentStage !== 'ready' && !errorMessage && (
                   <span className="text-[11px] font-mono text-muted-foreground flex items-center gap-0.5 ml-1">

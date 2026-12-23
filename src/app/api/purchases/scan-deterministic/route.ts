@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 
 import { requirePermission } from '@/lib/auth/auth-helpers'
 import { PERMISSIONS } from '@/lib/constants/permissions'
+import { BILL_UNREADABLE_MESSAGE } from '@/lib/scanner/bill-check'
 import { runDeterministicOcr } from '@/lib/scanner/deterministic-ocr-client'
 import { reconstructInvoiceFromBoxes } from '@/lib/scanner/spatial-table-reconstructor'
 import { parsePurchaseBill } from '@/lib/scanner/purchase-bill-parser'
@@ -83,9 +84,16 @@ async function handlePost(req: NextRequest) {
       }
     }
 
+    if (reconstructed.items.length === 0) {
+      return NextResponse.json(
+        { success: false, error: { code: 'BILL_UNREADABLE', message: BILL_UNREADABLE_MESSAGE } },
+        { status: 422 }
+      )
+    }
+
     return NextResponse.json({
       success: reconstructed.success,
-      confidence: 0.95,
+      confidence: reconstructed.items.every((item) => item.mathVerified) ? 0.95 : 0.6,
       extractionMethod: 'ZERO_LLM_DETERMINISTIC_GRID',
       processingTimeMs,
       pageCount: ocrResult.pageCount,

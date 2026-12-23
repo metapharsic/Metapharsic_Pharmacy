@@ -238,6 +238,7 @@ export function matchProduct(
   products: ProductCatalogItem[]
 ): ExtractedLineItem {
   const cleanedItemName = cleanMedicineName(item.rawDescription)
+  if (!cleanedItemName) return { ...item, isNewProduct: true, matchConfidence: 0 }
 
   // Tier 1: Barcode / SKU Match
   const skuCandidate = item.rawDescription.match(/\b([A-Z0-9\-]{6,15})\b/)

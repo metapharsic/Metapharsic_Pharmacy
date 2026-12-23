@@ -77,7 +77,7 @@ export function StripTabletPricingDialog({
     if (open && items.length > 0) {
       const initialized = items.map((it) => {
         const tabs = it.tabsPerStrip && it.tabsPerStrip > 0 ? it.tabsPerStrip : extractTabsFromPack(it.packSize)
-        const stripPrice = it.stripSellingPrice && it.stripSellingPrice > 0 ? it.stripSellingPrice : it.mrp || round2(it.unitCost * 1.25)
+        const stripPrice = it.stripSellingPrice && it.stripSellingPrice > 0 ? it.stripSellingPrice : it.mrp
         const tabCost = it.tabletCost && it.tabletCost > 0 ? it.tabletCost : round2(it.unitCost / tabs)
         const tabPrice = it.tabletSellingPrice && it.tabletSellingPrice > 0 ? it.tabletSellingPrice : round2(stripPrice / tabs)
 

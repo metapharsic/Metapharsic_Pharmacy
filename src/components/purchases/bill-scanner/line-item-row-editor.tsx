@@ -129,17 +129,15 @@ export function LineItemRowEditor({
       const tax = item.taxPercent || 0
       return Math.round((item.totalAmount / (qty * (1 + tax / 100))) * 100) / 100
     }
-    if (item.mrp > 0) return Math.round((item.mrp / 1.25) * 100) / 100
     return 0
-  }, [item.unitCost, item.ptr, item.totalAmount, item.billedQuantity, item.taxPercent, item.mrp])
+  }, [item.unitCost, item.ptr, item.totalAmount, item.billedQuantity, item.taxPercent])
 
   // Calculate reliable MRP
   const displayMrp = useMemo(() => {
     if (item.mrp !== undefined && item.mrp > 0) return item.mrp
     if (item.stripSellingPrice !== undefined && item.stripSellingPrice > 0) return item.stripSellingPrice
-    if (displayUnitCost > 0) return Math.round(displayUnitCost * 1.25 * 100) / 100
     return 0
-  }, [item.mrp, item.stripSellingPrice, displayUnitCost])
+  }, [item.mrp, item.stripSellingPrice])
 
   const handleProductSelect = (selectedIdOrName: string) => {
     const matched = products.find(
@@ -310,6 +308,7 @@ export function LineItemRowEditor({
           disabled={disabled}
           className={cn(
             'h-7 px-0.5 font-mono text-[11px] bg-background text-foreground border rounded leading-normal',
+            !item.expiryDate && 'border-destructive focus-visible:ring-destructive',
             isShortExpiry && 'border-amber-500 bg-amber-500/10 text-amber-900 dark:text-amber-300 font-bold'
           )}
         />

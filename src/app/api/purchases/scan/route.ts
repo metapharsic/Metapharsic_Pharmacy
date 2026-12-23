@@ -6,6 +6,7 @@ import { PERMISSIONS } from '@/lib/constants/permissions'
 import prisma from '@/lib/db/prisma'
 import { assertBranchAccess } from '@/lib/inventory/branch-access'
 import { provisionPurchaseBill } from '@/lib/purchases/purchase-provisioning-service'
+import { billDoubts, BillUnreadableError } from '@/lib/scanner/bill-check'
 import { parsePurchaseBill } from '@/lib/scanner/purchase-bill-parser'
 import { withService } from '@/lib/services/with-service'
 
@@ -138,7 +139,25 @@ async function handlePost(req: NextRequest) {
       formData.get('autoProvision') === 'true' ||
       req.nextUrl.searchParams.get('autoProvision') === 'true'
 
-    if (autoProvision && parsedResult.success && parsedResult.extractedData?.items?.length > 0) {
+    // Only a bill that was read in full and adds up may go into stock without a person checking it
+    const { supplier, invoice, items: readItems, financials: readTotals } = parsedResult.extractedData
+    const doubts = isMock
+      ? ['Sample bill']
+      : billDoubts(
+          {
+            supplierName: supplier.rawName,
+            invoiceNumber: invoice.invoiceNumber,
+            invoiceDate: invoice.invoiceDate,
+            items: readItems.map((it) => ({ ...it, name: it.rawDescription || it.matchedProductName })),
+          },
+          readTotals
+        )
+
+    if (autoProvision && doubts.length > 0) {
+      return NextResponse.json({ ...parsedResult, autoProvisioned: false, needsReview: doubts })
+    }
+
+    if (autoProvision) {
       try {
         let effectiveBranchId = branchId || (sessionUser as { branchId?: string }).branchId
         if (!effectiveBranchId) {
@@ -167,7 +186,7 @@ async function handlePost(req: NextRequest) {
         const supplierId = supplierDataTyped.matchedSupplierId || undefined
         const newSupplier = !supplierId
           ? {
-              name: (supplierData.rawName as string | undefined)?.trim() || 'Wholesale Supplier',
+              name: supplierDataTyped.rawName.trim(),
               gstin: supplierData.gstin as string | undefined,
               pan: supplierData.pan as string | undefined,
               dlNumber: supplierData.dlNumber as string | undefined,
@@ -181,45 +200,34 @@ async function handlePost(req: NextRequest) {
           : undefined
 
         const items = parsedResult.extractedData.items.map((it, idx) => {
-          const exactName = (it.rawDescription || it.matchedProductName || `Medicine-${idx + 1}`).trim()
-          const cleanBatch = (it.batchNumber || `BAT-${Date.now().toString(36).toUpperCase()}-${idx}`).trim()
-          const expDate = it.expiryDate || new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString().split('T')[0]
-          const qty = it.billedQuantity > 0 ? it.billedQuantity : 1
+          // billDoubts() has already made sure these were read from the bill
+          const cost = it.unitCost || 0
           const taxPct = it.taxPercent || 0
-          let cost = it.unitCost && it.unitCost > 0 ? it.unitCost : 0
-          if (cost <= 0 && it.totalAmount && it.totalAmount > 0) {
-            cost = Math.round((it.totalAmount / (qty * (1 + taxPct / 100))) * 100) / 100
-          }
-          let mrp = it.mrp && it.mrp > 0 ? it.mrp : cost > 0 ? Math.round(cost * 1.25 * 100) / 100 : 100
-          if (cost <= 0 && mrp > 0) {
-            cost = Math.round((mrp / 1.25) * 100) / 100
-          }
-          const totalAmt = it.totalAmount && it.totalAmount > 0 ? it.totalAmount : Math.round(qty * cost * (1 + taxPct / 100) * 100) / 100
 
           return {
             productId: it.matchedProductId || `NEW_PRODUCT_${idx}_${Date.now()}`,
-            productName: exactName,
+            productName: (it.rawDescription || it.matchedProductName || '').trim(),
             packSize: it.packSize || '10 Tablets',
             hsnCode: it.hsnCode || undefined,
             isNewProduct: !it.matchedProductId,
-            batchNumber: cleanBatch,
-            expiryDate: expDate,
-            billedQuantity: qty,
+            batchNumber: it.batchNumber.trim(),
+            expiryDate: it.expiryDate,
+            billedQuantity: it.billedQuantity,
             freeQuantity: it.freeQuantity || 0,
             unitCost: cost,
-            mrp: mrp,
-            ptr: it.unitCost || cost,
+            mrp: it.mrp,
+            ptr: cost,
             tabsPerStrip: 10,
-            stripSellingPrice: mrp,
+            stripSellingPrice: it.mrp,
             discountPercent: it.discountPercent || 0,
             taxPercent: taxPct,
             taxAmount: it.taxAmount || 0,
-            totalAmount: totalAmt,
+            totalAmount: it.totalAmount,
           }
         })
 
-        const invNumber = parsedResult.extractedData.invoice?.invoiceNumber?.trim() || `INV-${Date.now()}`
-        const invDate = parsedResult.extractedData.invoice?.invoiceDate || new Date().toISOString().split('T')[0]
+        const invNumber = parsedResult.extractedData.invoice.invoiceNumber.trim()
+        const invDate = parsedResult.extractedData.invoice.invoiceDate
         const financials = parsedResult.extractedData.financials
         const itemSum = items.reduce((s, x) => s + x.totalAmount, 0)
         const subtotal = financials?.subtotal ?? itemSum
@@ -302,6 +310,12 @@ async function handlePost(req: NextRequest) {
 
     return NextResponse.json(parsedResult, { status: 200 })
   } catch (err: unknown) {
+    if (err instanceof BillUnreadableError) {
+      return NextResponse.json(
+        { success: false, error: { code: 'BILL_UNREADABLE', message: err.message } },
+        { status: 422 }
+      )
+    }
     const message = err instanceof Error ? err.message : 'Internal Server Error'
     const status = getErrorStatus(message)
 

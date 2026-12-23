@@ -11,6 +11,8 @@ jest.mock('@/lib/auth/auth-helpers', () => ({
   requirePermission: jest.fn(),
 }))
 
+jest.mock('@/lib/inventory/branch-access', () => ({ assertBranchAccess: jest.fn() }))
+
 jest.mock('@/lib/purchases/purchase-provisioning-service', () => ({
   provisionPurchaseBill: jest.fn(),
 }))
@@ -210,49 +212,79 @@ describe('POST /api/purchases/scan Route Tests', () => {
     expect(json.extractedData.supplier.gstin).toBeDefined()
   })
 
-  it('automatically provisions items into inventory when autoProvision=true is passed', async () => {
-    mockedProvision.mockResolvedValueOnce({
-      success: true,
-      purchaseId: 'pur-auto-001',
-      purchaseNumber: 'PB-AUTO-001',
-      itemsProvisioned: 2,
-      totalItemsProvisioned: 2,
-      totalUsableQty: 60,
-      totalUnitsAdded: 60,
-      totalAmount: 26136,
-      status: 'RECEIVED',
+  describe('auto-save to stock', () => {
+    const { fetch } = global
+    const key = process.env.GEMINI_API_KEY
+    afterEach(() => {
+      global.fetch = fetch
+      if (key === undefined) delete process.env.GEMINI_API_KEY
+      else process.env.GEMINI_API_KEY = key
     })
 
-    const formData = new FormData()
-    formData.append(
-      'file',
-      new Blob([new Uint8Array([1, 2, 3])], { type: 'application/pdf' }),
-      'wholesale-bill.pdf'
-    )
-    formData.append('branchId', 'branch-main')
-    formData.append('autoProvision', 'true')
+    const item = {
+      rawDescription: 'DOLO 650',
+      batchNumber: 'DL1234',
+      expiryDate: '2028-05-31',
+      billedQuantity: 10,
+      freeQuantity: 0,
+      unitCost: 20,
+      mrp: 30,
+      taxPercent: 5,
+      taxAmount: 10,
+      totalAmount: 210,
+    }
 
-    const req = new NextRequest('http://localhost:3000/api/purchases/scan', {
-      method: 'POST',
-      headers: {
-        'x-mock-scan': 'true',
-      },
-      body: formData,
+    async function scan(items: object[], total: number | null, headers: Record<string, string> = {}) {
+      process.env.GEMINI_API_KEY = 'test-key'
+      const answer = {
+        supplier: { rawName: 'REAL PHARMA' },
+        invoice: { invoiceNumber: 'RP-1', invoiceDate: '2026-12-01' },
+        items,
+        financials: { totalAmount: total },
+      }
+      global.fetch = jest.fn(async () => ({
+        ok: true,
+        json: async () => ({ candidates: [{ content: { parts: [{ text: JSON.stringify(answer) }] } }] }),
+      })) as never
+      const body = new FormData()
+      body.append('file', new Blob([new Uint8Array([1, 2, 3])], { type: 'image/png' }), 'bill.png')
+      body.append('branchId', 'branch-main')
+      body.append('autoProvision', 'true')
+      const res = await scanPOST(new NextRequest('http://localhost:3000/api/purchases/scan', { method: 'POST', headers, body }))
+      return { status: res.status, json: await res.json() }
+    }
+
+    it('saves a bill that was read in full and adds up', async () => {
+      mockedProvision.mockResolvedValueOnce({ success: true, purchaseId: 'pur-auto-001' })
+      const { json } = await scan([item], 210)
+      expect(json).toMatchObject({ autoProvisioned: true, provisionResult: { purchaseId: 'pur-auto-001' } })
+      expect(mockedProvision).toHaveBeenCalledTimes(1)
+      expect(mockedProvision.mock.calls[0][0]).toMatchObject({
+        branchId: 'branch-main',
+        invoiceNumber: 'RP-1',
+        totalAmount: 210,
+        items: [{ productName: 'DOLO 650', batchNumber: 'DL1234', expiryDate: '2028-05-31', billedQuantity: 10, unitCost: 20, mrp: 30 }],
+      })
     })
 
-    const res = await scanPOST(req)
-    expect(res.status).toBe(200)
-    const json = await res.json()
+    it.each([
+      ['a missing batch', [{ ...item, batchNumber: null }], 210],
+      ['a missing expiry', [{ ...item, expiryDate: null }], 210],
+      ['a missing MRP', [{ ...item, mrp: null }], 210],
+      ['lines that do not add up', [item], 900],
+      ['no total', [item], null],
+    ])('does not save a bill with %s', async (_reason, items, total) => {
+      const { status, json } = await scan(items, total)
+      expect(status).toBe(200)
+      expect(json).toMatchObject({ success: true, autoProvisioned: false })
+      expect(json.needsReview).toHaveLength(1)
+      expect(mockedProvision).not.toHaveBeenCalled()
+    })
 
-    expect(json.success).toBe(true)
-    expect(json.autoProvisioned).toBe(true)
-    expect(json.provisionResult).toBeDefined()
-    expect(json.provisionResult.purchaseId).toBe('pur-auto-001')
-    expect(mockedProvision).toHaveBeenCalledTimes(1)
-    // Check that exact extracted item names were sent to provisioning
-    const calledArgs = mockedProvision.mock.calls[0][0]
-    expect(calledArgs.branchId).toBe('branch-main')
-    expect(calledArgs.items.length).toBeGreaterThanOrEqual(2)
-    expect(calledArgs.notes).toContain('Auto-provisioned on invoice scan using exact extracted names')
+    it('never saves the sample bill', async () => {
+      const { json } = await scan([item], 210, { 'x-mock-scan': 'true' })
+      expect(json.autoProvisioned).toBe(false)
+      expect(mockedProvision).not.toHaveBeenCalled()
+    })
   })
 })

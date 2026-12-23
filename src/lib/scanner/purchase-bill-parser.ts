@@ -17,6 +17,7 @@ import {
   type EntityMatcherPrismaClient,
   resolveBillEntitiesWithDatabase,
 } from './entity-matcher'
+import { billDoubts, BillUnreadableError } from './bill-check'
 import { getMockInvoiceFixture } from './mock-bill-fixtures'
 import * as XLSX from 'xlsx'
 
@@ -210,10 +211,10 @@ const GEMINI_VISION_MODELS = [
 
 /**
  * Normalizes an expiry date to the last calendar day of that month.
- * e.g. 2026-08-01 -> 2026-08-31, 2028-02-01 -> 2028-02-29
+ * e.g. 2026-08-01 -> 2026-08-31, 2028-02-01 -> 2028-02-29. Empty when it was not read.
  */
 function normalizeToMonthEnd(rawDate?: string | null): string {
-  if (!rawDate) return new Date().toISOString().slice(0, 10)
+  if (!rawDate) return ''
   const trimmed = rawDate.trim()
   const m = trimmed.match(/^(\d{4})[-/](\d{1,2})(?:[-/]\d{1,2})?$/)
   if (m) {
@@ -224,7 +225,14 @@ function normalizeToMonthEnd(rawDate?: string | null): string {
       return `${year}-${String(month).padStart(2, '0')}-${String(lastDay).padStart(2, '0')}`
     }
   }
-  return trimmed
+  return ''
+}
+
+/** Numbers the bill does not show come back as null or text; those are not read, not zero tax. */
+function readNumber(value: unknown): number | undefined {
+  if (value === null || value === undefined || value === '') return undefined
+  const parsed = Number(value)
+  return isNaN(parsed) ? undefined : parsed
 }
 
 /**
@@ -253,6 +261,7 @@ export async function extractWithGeminiVision(
   try {
     const base64Data = buffer.toString('base64')
     const prompt = `You are an expert Indian wholesale pharmaceutical invoice document extraction engine.
+Use null for any value that is not printed or not readable. Never guess or invent a value.
 Analyze this purchase bill and extract the data as strict JSON conforming to this schema:
 {
   "supplier": {
@@ -413,23 +422,23 @@ Analyze this purchase bill and extract the data as strict JSON conforming to thi
           const parsedJson = JSON.parse(contentText) as GeminiInvoiceRaw
           const items: ExtractedLineItem[] = (parsedJson.items || []).map((it, idx) => {
             // Clean medicine description: strip leading bullets, numbers, hyphens, brackets
-            let cleanDesc = String(it.rawDescription || `Medicine Item ${idx + 1}`).trim()
+            let cleanDesc = String(it.rawDescription || '').trim()
             cleanDesc = cleanDesc.replace(/^[0-9\.\-\|\<\~\*\_\"\:\s\=\>\+\[\]\(\)\{\}]+/, '').trim()
-            // Strip trailing brackets/parentheses that captured other column fragments e.g. " [108 \ 185.50["
-            cleanDesc = cleanDesc.replace(/[\s\[\(]+(?:\d+s?|\d+\.\d+|\b[A-Z0-9]{5,}\b).*$/i, '').trim()
-            if (!cleanDesc) cleanDesc = `Medicine Item ${idx + 1}`
+            // Strip trailing brackets/parentheses that captured other column fragments e.g. " [108 \ 185.50[". Without a bracket
+            // it is the strength: TELMA 40 and TELMA 80 are different medicines.
+            cleanDesc = cleanDesc.replace(/\s*[\[\(]+\s*(?:\d+s?|\d+\.\d+|\b[A-Z0-9]{5,}\b).*$/i, '').trim()
+            if (!cleanDesc) cleanDesc = String(it.rawDescription || '').trim()
 
             const normalizedExp = normalizeToMonthEnd(it.expiryDate)
-            const billedQty = Number(it.billedQuantity) || 1
+            const billedQty = Number(it.billedQuantity) || 0
             const freeQty = Number(it.freeQuantity) || 0
             const unitCost = Number(it.unitCost) || 0
-            let mrp = Number(it.mrp) || 0
-            if (mrp <= 0 && unitCost > 0) mrp = Math.round(unitCost * 1.35 * 100) / 100
+            const mrp = Number(it.mrp) || 0
 
             const discPct = Number(it.discountPercent) || 0
-            const taxPct = Number(it.taxPercent) || 12
+            const taxPct = readNumber(it.taxPercent) ?? 12
             const lineTaxable = Math.round(billedQty * unitCost * (1 - discPct / 100) * 100) / 100
-            const lineTax = Number(it.taxAmount) || Math.round(lineTaxable * (taxPct / 100) * 100) / 100
+            const lineTax = readNumber(it.taxAmount) ?? Math.round(lineTaxable * (taxPct / 100) * 100) / 100
             const lineTotal = Number(it.totalAmount) || Math.round((lineTaxable + lineTax) * 100) / 100
 
             return {
@@ -441,7 +450,7 @@ Analyze this purchase bill and extract the data as strict JSON conforming to thi
               isNewProduct: true,
               packSize: it.packSize || '10 Tablets',
               hsnCode: it.hsnCode || '3004',
-              batchNumber: String(it.batchNumber || `BATCH-${idx + 1}`).trim().toUpperCase(),
+              batchNumber: String(it.batchNumber || '').trim().toUpperCase(),
               expiryDate: normalizedExp,
               billedQuantity: billedQty,
               freeQuantity: freeQty,
@@ -455,14 +464,18 @@ Analyze this purchase bill and extract the data as strict JSON conforming to thi
             }
           })
 
+          const lineSum = items.reduce((s, x) => s + x.totalAmount, 0)
+          const printedTotal = Number(parsedJson.financials?.totalAmount) || 0
+          const variance = printedTotal > 0 ? Math.round(Math.abs(lineSum - printedTotal) * 100) / 100 : 0
           const financials: ExtractedFinancials = {
-            subtotal: Number(parsedJson.financials?.subtotal) || items.reduce((s, x) => s + x.totalAmount, 0),
+            subtotal: Number(parsedJson.financials?.subtotal) || lineSum,
             taxAmount: Number(parsedJson.financials?.taxAmount) || 0,
             discountAmount: Number(parsedJson.financials?.discountAmount) || 0,
             roundOff: Number(parsedJson.financials?.roundOff) || 0,
-            totalAmount: Number(parsedJson.financials?.totalAmount) || items.reduce((s, x) => s + x.totalAmount, 0),
-            isReconciled: true,
-            reconciliationVariance: 0.0,
+            totalAmount: printedTotal || lineSum,
+            totalRead: printedTotal > 0,
+            isReconciled: variance <= 2,
+            reconciliationVariance: variance,
           }
 
           const rawPayMethod = String(parsedJson.paymentTerms?.paymentMethod || 'CREDIT').toUpperCase()
@@ -484,7 +497,7 @@ Analyze this purchase bill and extract the data as strict JSON conforming to thi
 
           return {
             supplier: {
-              rawName: parsedJson.supplier?.rawName || 'PHARMA DISTRIBUTOR',
+              rawName: parsedJson.supplier?.rawName || '',
               gstin: parsedJson.supplier?.gstin,
               dlNumber: parsedJson.supplier?.dlNumber,
               pan: parsedJson.supplier?.pan || (parsedJson.supplier?.gstin ? parsedJson.supplier.gstin.slice(2, 12) : null),
@@ -498,8 +511,8 @@ Analyze this purchase bill and extract the data as strict JSON conforming to thi
               isNew: true,
             },
             invoice: {
-              invoiceNumber: parsedJson.invoice?.invoiceNumber || `INV-${Date.now()}`,
-              invoiceDate: parsedJson.invoice?.invoiceDate || new Date().toISOString().slice(0, 10),
+              invoiceNumber: parsedJson.invoice?.invoiceNumber || '',
+              invoiceDate: parsedJson.invoice?.invoiceDate || '',
               dueDate: parsedJson.invoice?.dueDate || paymentTerms.dueDate,
             },
             paymentTerms,
@@ -674,7 +687,7 @@ export function extractSpreadsheetOrData(
   }
 
   try {
-    const wb = XLSX.read(buffer, { type: 'buffer' })
+    const wb = XLSX.read(buffer, { type: 'buffer', raw: true }) // raw: a CSV expiry 05/28 stays text, not 28 May
     const sheetName = wb.SheetNames[0]
     if (sheetName) {
       const sheet = wb.Sheets[sheetName]
@@ -860,8 +873,9 @@ export async function parsePurchaseBill(
             matchConfidence: it.matchConfidence,
             isNewProduct: it.isNewProduct,
           })),
-          financials: paddleRes.financials,
-          overallConfidence: 0.98,
+          // This reader adds the lines up itself; it does not read the printed total
+          financials: { ...paddleRes.financials, totalRead: false },
+          overallConfidence: 0.6,
         }
         extractionMethod = 'LOCAL_PADDLEOCR' as any
         if (paddleRes.pageCount) pageCount = paddleRes.pageCount
@@ -940,43 +954,7 @@ export async function parsePurchaseBill(
   // Merge extracted data
   let parsedPayload: ParsedInvoiceData
   if ((!extractedData || extractedData.items.length === 0) && fallbackItems.length === 0) {
-    const fixture = getMockInvoiceFixture(filename)
-    parsedPayload = {
-      supplier: {
-        rawName: fixture.supplier.name,
-        gstin: fixture.supplier.gstin,
-        dlNumber: fixture.supplier.dlNumber,
-        matchConfidence: 0.95,
-        isNew: true,
-      },
-      invoice: {
-        invoiceNumber: fixture.invoice.invoiceNumber,
-        invoiceDate: fixture.invoice.invoiceDate,
-        dueDate: fixture.invoice.dueDate,
-      },
-      items: fixture.items.map((it, idx) => ({
-        id: `item-${idx + 1}`,
-        rawDescription: it.rawDescription,
-        matchedProductName: it.matchedProductName || it.rawDescription,
-        matchConfidence: 0.95,
-        isNewProduct: false,
-        packSize: it.packSize,
-        hsnCode: it.hsnCode,
-        batchNumber: it.batchNumber,
-        expiryDate: it.expiryDate,
-        billedQuantity: it.billedQuantity,
-        freeQuantity: it.freeQuantity,
-        unitCost: it.unitCost,
-        mrp: it.mrp,
-        discountPercent: it.discountPercent,
-        taxPercent: it.taxPercent,
-        taxAmount: it.taxAmount,
-        totalAmount: it.totalAmount,
-      })),
-      financials: fixture.financials,
-      overallConfidence: 0.95,
-    }
-    extractionMethod = 'DETERMINISTIC_MOCK' as any
+    throw new BillUnreadableError()
   } else if (!extractedData || extractedData.items.length === 0) {
     parsedPayload = {
       supplier: {
@@ -992,7 +970,7 @@ export async function parsePurchaseBill(
         dueDate: multiThreadResult.invoice.dueDate,
       },
       items: fallbackItems,
-      financials: multiThreadResult.financials,
+      financials: { ...multiThreadResult.financials, totalRead: false },
       overallConfidence: multiThreadResult.overallConfidence,
     }
   } else {
@@ -1009,11 +987,22 @@ export async function parsePurchaseBill(
   // Enrich with Entity Resolution from Database or in-memory catalog
   const finalExtractedData = await resolveBillEntitiesWithDatabase(parsedPayload, options?.prisma)
 
+  const doubts = billDoubts(
+    {
+      supplierName: finalExtractedData.supplier.rawName,
+      invoiceNumber: finalExtractedData.invoice.invoiceNumber,
+      invoiceDate: finalExtractedData.invoice.invoiceDate,
+      items: finalExtractedData.items.map((it) => ({ ...it, name: it.rawDescription || it.matchedProductName })),
+    },
+    finalExtractedData.financials
+  )
+
   const processingTimeMs = Date.now() - startTime
 
   return {
     success: true,
-    confidence: finalExtractedData.overallConfidence,
+    // Not sure of a bill with gaps, or one that does not add up, however well the text was read
+    confidence: doubts.length > 0 ? Math.min(finalExtractedData.overallConfidence, 0.6) : finalExtractedData.overallConfidence,
     extractionMethod,
     processingTimeMs,
     threads: multiThreadResult.threads,

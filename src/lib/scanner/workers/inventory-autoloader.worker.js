@@ -6,7 +6,7 @@
  * historical purchase pricing, cross-reconcile OCR line items, and auto-provision
  * items into the pharmacy inventory catalog:
  * - Thread 1: THREAD_INVENTORY_HISTORY_MATCHER (Searches Catalog, Active Inventory & Purchase History)
- * - Thread 2: THREAD_FORMULATION_PRICING_ENGINE (Derives missing PTR, MRP, Quantities & Taxes)
+ * - Thread 2: THREAD_FORMULATION_PRICING_ENGINE (Works out quantity or PTR from the line total; never guesses MRP)
  * - Thread 3: THREAD_BATCH_FEFO_VALIDATOR (Normalizes Batch, Expiry & Short-Expiry Alerts)
  * - Thread 4: THREAD_AUTO_CATALOG_PROVISIONER (Prepares unassigned-rack inventory auto-cataloging)
  * - Thread 5: THREAD_MERKLE_RECONCILIATION_AUTH (Cross-reconciles Math & Computes SHA-256 Merkle Root)
@@ -19,12 +19,9 @@ function round2(num) {
   return Math.round((Number(num) + Number.EPSILON) * 100) / 100
 }
 
+// Empty when the date was not read
 function normalizeDate(raw) {
-  if (!raw) {
-    const nextYear = new Date()
-    nextYear.setFullYear(nextYear.getFullYear() + 2)
-    return nextYear.toISOString().slice(0, 10)
-  }
+  if (!raw) return ''
   const str = String(raw).trim()
   if (/^\d{4}-\d{2}-\d{2}$/.test(str)) return str
 
@@ -45,11 +42,11 @@ function normalizeDate(raw) {
     const month = parseInt(ddmmyyyy[2], 10) - 1
     const year = parseInt(ddmmyyyy[3], 10)
     const d = new Date(year, month, day)
-    return isNaN(d.getTime()) ? new Date().toISOString().slice(0, 10) : d.toISOString().slice(0, 10)
+    return isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10)
   }
 
   const d = new Date(str)
-  return isNaN(d.getTime()) ? new Date().toISOString().slice(0, 10) : d.toISOString().slice(0, 10)
+  return isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10)
 }
 
 function cleanMedicineName(raw) {
@@ -175,37 +172,22 @@ function thread2DeriveFormulationPricing(items) {
   for (const it of items) {
     let billedQty = Number(it.billedQuantity || it.qty || it.quantity || 0)
     let freeQty = Number(it.freeQuantity || it.free || it.fqty || 0)
-    let unitCost = Number(it.unitCost || it.rate || it.ptr || it.catalogPtr || 0)
-    let mrp = Number(it.mrp || it.catalogMrp || 0)
-    let taxPercent = Number(it.taxPercent || it.gst || it.catalogGstRate || 12)
+    let unitCost = Number(it.unitCost || it.rate || it.ptr || 0)
+    const mrp = Number(it.mrp || 0)
+    let taxPercent = Number(it.taxPercent ?? it.gst ?? (it.catalogGstRate || 12))
     let discountPercent = Number(it.discountPercent || it.disc || 0)
     let totalAmount = Number(it.totalAmount || 0)
 
     // Mathematical cross-recovery: If billedQuantity is missing or 0
-    if (billedQty <= 0) {
-      if (totalAmount > 0 && unitCost > 0) {
-        const taxableFromTotal = totalAmount / (1 + taxPercent / 100)
-        billedQty = Math.max(1, Math.round(taxableFromTotal / unitCost))
-      } else {
-        billedQty = 1 // Safe default
-      }
+    if (billedQty <= 0 && totalAmount > 0 && unitCost > 0) {
+      const taxableFromTotal = totalAmount / (1 + taxPercent / 100)
+      billedQty = Math.max(1, Math.round(taxableFromTotal / unitCost))
     }
 
     // Mathematical cross-recovery: If unitCost is missing or 0
-    if (unitCost <= 0) {
-      if (totalAmount > 0 && billedQty > 0) {
-        const taxableFromTotal = totalAmount / (1 + taxPercent / 100)
-        unitCost = round2(taxableFromTotal / billedQty)
-      } else if (mrp > 0) {
-        unitCost = round2(mrp / 1.25)
-      } else {
-        unitCost = 100 // Baseline fallback
-      }
-    }
-
-    // MRP fallback
-    if (mrp <= 0) {
-      mrp = round2(unitCost * 1.25)
+    if (unitCost <= 0 && totalAmount > 0 && billedQty > 0) {
+      const taxableFromTotal = totalAmount / (1 + taxPercent / 100)
+      unitCost = round2(taxableFromTotal / billedQty)
     }
 
     // Line totals
@@ -256,11 +238,11 @@ function thread3ValidateBatchFefo(items) {
     const it = items[i]
     let batchNumber = String(it.batchNumber || '').trim().toUpperCase()
     if (!batchNumber || batchNumber === 'BATCH #' || batchNumber === 'EMPTY') {
-      batchNumber = `BAT-${Date.now().toString(36).toUpperCase()}-${i + 1}`
+      batchNumber = ''
     }
 
     const expiryDate = normalizeDate(it.expiryDate)
-    const isShortExpiry = new Date(expiryDate).getTime() < sixMonthsFromNow.getTime()
+    const isShortExpiry = Boolean(expiryDate) && new Date(expiryDate).getTime() < sixMonthsFromNow.getTime()
 
     validated.push({
       ...it,
@@ -291,7 +273,7 @@ function thread3ValidateBatchFefo(items) {
 function thread4AutoCatalogProvisioner(items) {
   const start = Date.now()
   const autoCataloged = items.map((it, idx) => {
-    const productName = (it.productName || it.rawDescription || `Medicine Item ${idx + 1}`).trim()
+    const productName = (it.productName || it.rawDescription || '').trim()
     const productId = it.productId || `prod-auto-${Date.now()}-${idx}`
 
     return {

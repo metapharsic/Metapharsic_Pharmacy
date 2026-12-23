@@ -65,10 +65,9 @@ export function LineItemsReviewTable({
   }
 
   const handleAddItem = () => {
-    const defaultProduct = products[0]
-    const unitCost = defaultProduct?.ptr || defaultProduct?.costPrice || 100
-    const mrp = defaultProduct?.mrp || 120
-    const taxPercent = defaultProduct?.gstRate || 5
+    const unitCost = 0
+    const mrp = 0
+    const taxPercent = 5
     const { taxAmount, totalAmount } = computeLineItemAmounts({
       billedQuantity: 1,
       unitCost,
@@ -79,11 +78,11 @@ export function LineItemsReviewTable({
     const newItem: ReviewBillItem = {
       id: `manual-item-${Date.now()}`,
       productId: `NEW_PRODUCT_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-      productName: 'New Medicine',
-      rawDescription: 'New Medicine',
-      sku: defaultProduct?.sku || '10 Tablets',
+      productName: '',
+      rawDescription: '',
+      sku: '10 Tablets',
       batchNumber: '',
-      expiryDate: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000).toISOString().split('T')[0],
+      expiryDate: '',
       billedQuantity: 1,
       freeQuantity: 0,
       unitCost,

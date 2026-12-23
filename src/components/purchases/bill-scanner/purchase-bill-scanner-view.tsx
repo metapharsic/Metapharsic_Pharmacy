@@ -26,6 +26,7 @@ import { Label } from '@/components/ui/label'
 import { ROUTES } from '@/lib/constants/routes'
 import { useToast } from '@/lib/hooks/use-toast'
 import { downloadBillReviewExcel } from '@/lib/reports/invoice-excel-generator'
+import { missingBillFields } from '@/lib/scanner/bill-check'
 import type { ScanBillResponse } from '@/lib/scanner/purchase-bill-parser'
 import {
   playBarcodeScanSound,
@@ -265,33 +266,21 @@ export function PurchaseBillScannerView({
         const rawItems: ReviewBillItem[] = (extracted.items || []).map((it, idx: number) => {
           const rawIt = it as unknown as Record<string, unknown>
           let billedQuantity = Number(it.billedQuantity ?? rawIt.qty ?? rawIt.quantity ?? 0)
-          let freeQuantity = Number(it.freeQuantity ?? rawIt.free ?? rawIt.fqty ?? 0)
+          const freeQuantity = Number(it.freeQuantity ?? rawIt.free ?? rawIt.fqty ?? 0)
           let unitCost = Number(it.unitCost ?? (it as unknown as Record<string, unknown>).ptr ?? rawIt.rate ?? rawIt.price ?? 0)
-          let mrp = Number(it.mrp ?? rawIt.mrp ?? 0)
+          const mrp = Number(it.mrp ?? rawIt.mrp ?? 0)
           const discountPercent = Number(it.discountPercent ?? rawIt.disc ?? 0)
           const taxPercent = Number(it.taxPercent !== undefined ? it.taxPercent : rawIt.gst ?? rawIt.tax ?? 5)
           const totalAmountExtracted = Number(it.totalAmount ?? rawIt.amount ?? rawIt.total ?? 0)
 
           // Mathematical formulation recovery: recover unitCost if missing but totalAmount exists
-          if (unitCost <= 0 && totalAmountExtracted > 0) {
-            const qtyForCost = billedQuantity > 0 ? billedQuantity : 1
-            unitCost = Math.round((totalAmountExtracted / (qtyForCost * (1 + taxPercent / 100))) * 100) / 100
-          } else if (unitCost <= 0 && mrp > 0) {
-            unitCost = Math.round((mrp / 1.25) * 100) / 100
+          if (unitCost <= 0 && billedQuantity > 0 && totalAmountExtracted > 0) {
+            unitCost = Math.round((totalAmountExtracted / (billedQuantity * (1 + taxPercent / 100))) * 100) / 100
           }
 
-          // If quantity was missing from OCR, derive from totalAmount or safely default to 1
-          if (billedQuantity <= 0) {
-            if (totalAmountExtracted > 0 && unitCost > 0) {
-              billedQuantity = Math.max(1, Math.round(totalAmountExtracted / (unitCost * (1 + taxPercent / 100))))
-            } else {
-              billedQuantity = 1
-            }
-          }
-
-          // If MRP is missing, calculate standard retail markup
-          if (mrp <= 0 && unitCost > 0) {
-            mrp = Math.round(unitCost * 1.25 * 100) / 100
+          // If quantity was missing from OCR, derive it from the line total. Anything else stays empty.
+          if (billedQuantity <= 0 && totalAmountExtracted > 0 && unitCost > 0) {
+            billedQuantity = Math.max(1, Math.round(totalAmountExtracted / (unitCost * (1 + taxPercent / 100))))
           }
 
           const { taxAmount, totalAmount } = computeLineItemAmounts({
@@ -302,7 +291,7 @@ export function PurchaseBillScannerView({
           })
 
           const effectiveTotal = totalAmountExtracted > 0 ? totalAmountExtracted : totalAmount
-          const effectiveName = (it.productName || it.matchedProductName || it.rawDescription || `Medicine-${idx + 1}`).trim()
+          const effectiveName = (it.productName || it.matchedProductName || it.rawDescription || '').trim()
           const tabsPerStrip = it.tabsPerStrip || 10
           const stripSellingPrice = it.stripSellingPrice || mrp
           const tabletCost = it.tabletCost || (unitCost > 0 ? Math.round((unitCost / tabsPerStrip) * 100) / 100 : 0)
@@ -322,8 +311,8 @@ export function PurchaseBillScannerView({
             hsnCode: it.hsnCode || '3004',
             matchConfidence: it.matchConfidence || 0.85,
             isNewProduct: Boolean(it.isNewProduct || !it.matchedProductId),
-            batchNumber: it.batchNumber || `BAT-${Date.now().toString(36).toUpperCase()}-${idx + 1}`,
-            expiryDate: it.expiryDate || new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString().split('T')[0],
+            batchNumber: it.batchNumber || '',
+            expiryDate: it.expiryDate || '',
             billedQuantity,
             freeQuantity,
             unitCost,
@@ -367,7 +356,7 @@ export function PurchaseBillScannerView({
           supplierConfidence: extracted.supplier?.matchConfidence || 0,
           isNewSupplier: Boolean(extracted.supplier?.isNew),
           invoiceNumber: extracted.invoice?.invoiceNumber || '',
-          invoiceDate: extracted.invoice?.invoiceDate || new Date().toISOString().split('T')[0],
+          invoiceDate: extracted.invoice?.invoiceDate || '',
           dueDate: extracted.invoice?.dueDate || extracted.paymentTerms?.dueDate,
           paymentMethod: paymentMethodExtracted,
           paymentReference: extracted.paymentTerms?.paymentReference || undefined,
@@ -404,7 +393,12 @@ export function PurchaseBillScannerView({
           toast.success(`Auto-provisioned ${itemCount} items into inventory! Racks unassigned for chemist design.`)
         } else {
           setAutoProvisionSummary(null)
-          toast.success(`Successfully parsed bill: ${extracted.invoice?.invoiceNumber || file.name}`)
+          const reasons = (result as { needsReview?: string[] }).needsReview
+          if (reasons?.length) {
+            toast.warning('Not saved to stock. Check the bill first.', reasons[0])
+          } else {
+            toast.success(`Successfully parsed bill: ${extracted.invoice?.invoiceNumber || file.name}`)
+          }
         }
       } catch (err: unknown) {
         playWarningSound()
@@ -496,9 +490,7 @@ export function PurchaseBillScannerView({
     if (billData.items.length === 0) return
     const updated = billData.items.map((it) => {
       let exp = it.expiryDate
-      if (!exp || exp.length < 7) {
-        exp = new Date(Date.now() + 365 * 24 * 3600 * 1000).toISOString().split('T')[0]
-      } else {
+      if (exp && exp.length >= 7) {
         const parts = exp.split('-')
         if (parts.length === 2) {
           const year = parseInt(parts[0], 10)
@@ -622,6 +614,18 @@ export function PurchaseBillScannerView({
     }
   }, [billData.branchId, branches, toast])
 
+  const missingFields = useMemo(
+    () =>
+      billData.items.length === 0
+        ? []
+        : missingBillFields({
+            ...billData,
+            supplierName: billData.supplierName || billData.supplierId,
+            items: billData.items.map((it) => ({ ...it, name: it.productName })),
+          }),
+    [billData]
+  )
+
   // Open confirmation barrier modal after client-side pre-flight validation
   const handleCommitClick = () => {
     // Client-side validations
@@ -657,6 +661,10 @@ export function PurchaseBillScannerView({
         toast.error(`Item #${i + 1} has invalid negative billed quantity`)
         return
       }
+    }
+    if (missingFields.length > 0) {
+      toast.error('Fill in what the scan could not read', missingFields[0])
+      return
     }
 
     // Prompt user to set/confirm strip sales prices and tablet unit costs before final database commit
@@ -766,10 +774,7 @@ export function PurchaseBillScannerView({
             const t = it.taxPercent || 0
             finalCost = Math.round((it.totalAmount / (q * (1 + t / 100))) * 100) / 100
           }
-          let finalMrp = Number(it.stripSellingPrice ?? it.mrp ?? 0)
-          if (finalMrp <= 0 && finalCost > 0) {
-            finalMrp = Math.round(finalCost * 1.25 * 100) / 100
-          }
+          const finalMrp = Number(it.stripSellingPrice || it.mrp || 0)
 
           return {
             productId: effectiveId,
@@ -779,10 +784,10 @@ export function PurchaseBillScannerView({
             isNewProduct: isNew,
             batchNumber: it.batchNumber.trim().toUpperCase(),
             expiryDate: it.expiryDate,
-            billedQuantity: it.billedQuantity || 1,
+            billedQuantity: it.billedQuantity,
             freeQuantity: it.freeQuantity || 0,
             unitCost: finalCost,
-            mrp: finalMrp,
+            mrp: Number(it.mrp || finalMrp),
             ptr: finalCost,
             tabsPerStrip: it.tabsPerStrip || 10,
             stripSellingPrice: finalMrp,
@@ -1010,6 +1015,19 @@ export function PurchaseBillScannerView({
             errorMessage={scanErrorMessage}
             onRetry={() => selectedFile && handleFileSelected(selectedFile)}
           />
+        )}
+
+        {scanStage === 'ready' && missingFields.length > 0 && (
+          <div role="alert" className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
+            <p className="font-semibold text-amber-800 dark:text-amber-300">
+              Could not read these. Fill them in from the bill before saving:
+            </p>
+            <ul className="mt-1 list-disc pl-5 text-xs text-foreground">
+              {missingFields.map((field) => (
+                <li key={field}>{field}</li>
+              ))}
+            </ul>
+          </div>
         )}
 
         {/* Auto-Provision Confirmation Banner */}

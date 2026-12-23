@@ -52,17 +52,14 @@ describe('Adversarial Stress Testing & Boundary Verification (Milestone M1)', ()
       expect(res.pageCount).toBe(1)
     })
 
-    it('parsePurchaseBill safely processes corrupted buffer via fallbacks without crashing', async () => {
+    it('parsePurchaseBill refuses a corrupted file instead of answering with sample data', async () => {
       const corruptedBuf = Buffer.from('%PDF-1.4\nCorrupted stream data\x00\x01\x02')
-      const response = await parsePurchaseBill(corruptedBuf, 'application/pdf', {
-        filename: 'corrupted-invoice.pdf',
-        forceTier: 'digital_pdf',
-      })
-
-      expect(response).toBeDefined()
-      expect(response.success).toBe(true)
-      expect(response.extractedData).toBeDefined()
-      expect(response.extractedData.items).toBeInstanceOf(Array)
+      await expect(
+        parsePurchaseBill(corruptedBuf, 'application/pdf', {
+          filename: 'corrupted-invoice.pdf',
+          forceTier: 'digital_pdf',
+        })
+      ).rejects.toThrow('Could not read any medicine from this bill')
     })
   })
 

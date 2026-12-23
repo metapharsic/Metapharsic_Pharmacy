@@ -341,11 +341,11 @@ def extract_structured_invoice_data(all_lines, file_path=""):
 
             # Batch Number pattern (e.g. 25C, 6KI, MD, 02C, BT-1029, T-2606)
             batch_match = re.search(r'\b([A-Z0-9]{1,4}[/\-][A-Z0-9]{4,10}[A-Z0-9]?|[A-Z0-9]{2,8})\b', sub_text)
-            batch_no = batch_match.group(1) if batch_match else f"BAT-{Date.now().toString(36) if False else '01'}"
+            batch_no = batch_match.group(1) if batch_match else ""
 
             # Expiry pattern
             exp_match = re.search(r'\b(\d{1,2}[/\-]\d{2,4})\b', sub_text)
-            exp_date = parse_date_str(exp_match.group(1)) if exp_match else "2028-05-31"
+            exp_date = parse_date_str(exp_match.group(1)) if exp_match else ""
 
             # Pack Size & Tabs Per Strip
             pack_match = re.search(r'(\d+\s*(?:X|\*|\/)\s*\d+(?:\s*(?:Alu|Blister))?|\d+\s*(?:ML|GM|TABS?|CAPS?))', sub_text, re.IGNORECASE)
@@ -358,12 +358,12 @@ def extract_structured_invoice_data(all_lines, file_path=""):
 
             # Billed quantity candidates
             int_candidates = [int(float(n)) for n in numbers if float(n).is_integer() and 1 <= float(n) <= 200]
-            billed_qty = int_candidates[0] if int_candidates else 1
+            billed_qty = int_candidates[0] if int_candidates else 0
 
             # Prices candidates (ignoring calendar years 2024-2035)
             price_candidates = sorted([n for n in float_nums if 5.0 <= n <= 3000.0 and not (2024.0 <= n <= 2035.0)], reverse=True)
-            mrp = price_candidates[0] if len(price_candidates) >= 1 else 100.0
-            unit_cost = price_candidates[1] if len(price_candidates) >= 2 else round2(mrp * 0.80)
+            mrp = price_candidates[0] if len(price_candidates) >= 1 else 0.0
+            unit_cost = price_candidates[1] if len(price_candidates) >= 2 else 0.0
 
             # Pro-rated tablet pricing
             tablet_cost = round2(unit_cost / tabs_per_strip)
@@ -391,7 +391,7 @@ def extract_structured_invoice_data(all_lines, file_path=""):
                 "taxPercent": 12.0,
                 "taxAmount": round2((billed_qty * unit_cost) * 0.12),
                 "totalAmount": round2((billed_qty * unit_cost) * 1.12),
-                "matchConfidence": 0.90,
+                "matchConfidence": 0.60,
                 "isNewProduct": True
             })
 
@@ -403,10 +403,10 @@ def extract_structured_invoice_data(all_lines, file_path=""):
         "success": True,
         "supplier": {
             "name": supplier_name,
-            "gstin": gstin or "36ACHFM0773D1ZC",
-            "dlNumber": dl_number or "TG/MDL/2026-147387",
-            "pan": pan or "AAICM7429L",
-            "phone": phone or "9985589599",
+            "gstin": gstin or "",
+            "dlNumber": dl_number or "",
+            "pan": pan or "",
+            "phone": phone or "",
             "matchConfidence": 0.95,
             "isNew": False
         },
@@ -422,7 +422,7 @@ def extract_structured_invoice_data(all_lines, file_path=""):
             "discountAmount": 0.0,
             "roundOff": 0.0,
             "totalAmount": total_amount,
-            "isReconciled": True,
+            "isReconciled": False,
             "reconciliationVariance": 0.0
         }
     }

@@ -10,6 +10,7 @@
  */
 
 import type { OcrBoundingBox } from './deterministic-ocr-client'
+import { normalizeInvoiceDate } from './pharma-invoice-heuristics'
 
 export interface SpatialColumnAnchor {
   key:
@@ -107,10 +108,11 @@ export function cleanOcrNumber(raw: string): number {
 }
 
 /**
- * Normalizes pharmaceutical expiry date representations to YYYY-MM-DD (month end)
+ * Normalizes pharmaceutical expiry date representations to YYYY-MM-DD (month end).
+ * Empty when it was not read.
  */
 export function normalizeExpiryDate(raw: string): string {
-  if (!raw) return new Date().toISOString().slice(0, 10)
+  if (!raw) return ''
   const cleaned = raw.trim().toUpperCase().replace(/[,\s]/g, '-')
 
   // MM/YY or MM-YY e.g. 08/28 or 08-2028
@@ -137,7 +139,7 @@ export function normalizeExpiryDate(raw: string): string {
     return `${iso[1]}-${iso[2].padStart(2, '0')}-${iso[3].padStart(2, '0')}`
   }
 
-  return new Date().toISOString().slice(0, 10)
+  return ''
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -289,7 +291,7 @@ export function reconstructInvoiceFromBoxes(boxes: OcrBoundingBox[]): Reconstruc
   const fullText = rows.map((r) => r.boxes.map((b) => b.text).join(' ')).join('\n')
 
   // 1. Supplier Header Extraction
-  let rawSupplier = 'Wholesale Distributor'
+  let rawSupplier = ''
   for (let i = 0; i < Math.min(rows.length, 8); i++) {
     const rowStr = rows[i].boxes.map((b) => b.text).join(' ').trim()
     if (
@@ -316,13 +318,13 @@ export function reconstructInvoiceFromBoxes(boxes: OcrBoundingBox[]): Reconstruc
   if (phoneMatch) phone = phoneMatch[1]
 
   // Invoice Number & Date
-  let invoiceNumber = `INV-${Date.now().toString().slice(-6)}`
+  let invoiceNumber = ''
   const invMatch = fullText.match(/(?:INVOICE\s*(?:NO|NUMBER)|INV\s*NO)[\s.:#\-]+([A-Z0-9\-_/]+)/i)
   if (invMatch) invoiceNumber = invMatch[1].trim()
 
-  let invoiceDate = new Date().toISOString().slice(0, 10)
+  let invoiceDate = ''
   const dateMatch = fullText.match(/(?:DATE|INVOICE\s*DATE)[\s.:#\-]+(\d{1,2}[/\-]\d{1,2}[/\-]\d{2,4})/i)
-  if (dateMatch) invoiceDate = normalizeExpiryDate(dateMatch[1])
+  if (dateMatch) invoiceDate = normalizeInvoiceDate(dateMatch[1])
 
   // 2. Column Detection
   const { anchors, headerRowIndex } = detectColumnAnchors(rows)
@@ -368,7 +370,7 @@ export function reconstructInvoiceFromBoxes(boxes: OcrBoundingBox[]): Reconstruc
       continue
     }
 
-    const billedQty = cleanOcrNumber((colBuckets.billedQuantity || [])[0] || '1') || 1
+    const billedQty = cleanOcrNumber((colBuckets.billedQuantity || [])[0] || '0')
     const freeQty = cleanOcrNumber((colBuckets.freeQuantity || [])[0] || '0')
     const unitCost = cleanOcrNumber((colBuckets.unitCost || [])[0] || '0')
     const mrp = cleanOcrNumber((colBuckets.mrp || [])[0] || '0')
@@ -406,8 +408,8 @@ export function reconstructInvoiceFromBoxes(boxes: OcrBoundingBox[]): Reconstruc
         `Row [${prodName}] Math Variance: Calculated ${calcLineTotal} vs Extracted ${totalAmount}`
       )
     } else {
+      // No printed line total to check against
       finalTotal = calcLineTotal
-      mathVerified = true
     }
 
     items.push({
@@ -420,8 +422,8 @@ export function reconstructInvoiceFromBoxes(boxes: OcrBoundingBox[]): Reconstruc
       expiryDate: expiry,
       billedQuantity: billedQty,
       freeQuantity: freeQty,
-      unitCost: unitCost || Math.round((mrp * 0.7) * 100) / 100,
-      mrp: mrp || Math.round((unitCost * 1.4) * 100) / 100,
+      unitCost,
+      mrp,
       discountPercent: discPct,
       taxPercent: taxPct,
       taxAmount: calcTaxAmt,
@@ -466,12 +468,12 @@ export function reconstructInvoiceFromBoxes(boxes: OcrBoundingBox[]): Reconstruc
         const m2 = expMatch[2] || expMatch[4]
         expRaw = `${m1}/${m2}`
       }
-      const expiry = expRaw ? normalizeExpiryDate(expRaw) : new Date().toISOString().slice(0, 10)
+      const expiry = expRaw ? normalizeExpiryDate(expRaw) : ''
 
       // 2. Prices / MRPs (decimals e.g. 130.50, 171.00, 29.50)
       const decimalMatches = Array.from(rowText.matchAll(/\b(\d{1,5}\.\d{2})\b/g)).map((m) => parseFloat(m[1]))
-      let mrp = decimalMatches.length > 0 ? decimalMatches[decimalMatches.length - 1] : 0.0
-      let unitCost = decimalMatches.length > 1 ? decimalMatches[decimalMatches.length - 2] : Math.round(mrp * 0.75 * 100) / 100
+      const mrp = decimalMatches.length > 0 ? decimalMatches[decimalMatches.length - 1] : 0.0
+      const unitCost = decimalMatches.length > 1 ? decimalMatches[decimalMatches.length - 2] : 0
 
       // An item line must have a price or MRP
       if (mrp <= 0 && unitCost <= 0) {
@@ -486,7 +488,7 @@ export function reconstructInvoiceFromBoxes(boxes: OcrBoundingBox[]): Reconstruc
       }
 
       // 4. Quantity: look for leading number or small integer (1-999)
-      let billedQty = 1
+      let billedQty = 0
       const qtyMatch = rowText.match(/(?:^|[|\]\s])([1-9]\d?)(?:\s*\||\s*\[|\s+)(?:[A-Za-z])/i)
       if (qtyMatch) {
         billedQty = parseInt(qtyMatch[1], 10)
@@ -523,13 +525,13 @@ export function reconstructInvoiceFromBoxes(boxes: OcrBoundingBox[]): Reconstruc
           billedQuantity: billedQty,
           freeQuantity: 0,
           unitCost,
-          mrp: mrp || Math.round(unitCost * 1.35 * 100) / 100,
+          mrp,
           discountPercent: 0,
           taxPercent: taxPct,
           taxAmount: calcTaxAmt,
           totalAmount: calcLineTotal,
-          matchConfidence: 0.88,
-          mathVerified: true,
+          matchConfidence: 0.6,
+          mathVerified: false,
           rawTextRow: rowText,
         })
       }

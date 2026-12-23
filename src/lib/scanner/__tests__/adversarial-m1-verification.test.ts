@@ -426,7 +426,7 @@ describe('Adversarial Verification Suite: Milestone M1 (Challenger 2)', () => {
       // never fabricated distributor data.
       const emptyParsed = parsePharmaInvoiceText('')
       expect(emptyParsed.items.length).toBe(0)
-      expect(emptyParsed.supplier.rawName).toBe('UNKNOWN PHARMA DISTRIBUTOR')
+      expect(emptyParsed.supplier.rawName).toBe('')
       expect(emptyParsed.financials.totalAmount).toBe(0)
     })
   })

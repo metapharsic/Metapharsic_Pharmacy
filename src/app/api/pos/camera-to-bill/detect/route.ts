@@ -65,6 +65,13 @@ async function handlePost(req: NextRequest) {
     // Run multi-item computer vision detection
     const detection = await MultiItemDetector.detectCounterItems(imageBuffer, body.demoSampleKey)
 
+    if (detection.items.length === 0) {
+      return NextResponse.json({
+        success: false,
+        error: 'Could not recognise any medicine. Try again with better light, or scan the barcode.',
+      })
+    }
+
     // Resolve catalog and FEFO batches from database for each detected item
     const resolvedItems: ResolvedCounterItem[] = []
 

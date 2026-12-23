@@ -481,3 +481,13 @@ SuperAdmin picks which services each chemist gets: `/platform` → **Services On
 - **Data:** new table `service_settings` (RLS: a shop can read, only the platform can write) and `OnboardingCase.services`.
 - **Deployed:** only the new table, column and STEP D of `prisma/rls/tenant-rls.sql` were run by hand as postgres, then grant, build, restart. `db push` and `db:sync-saas` were not run. The on/off screen was not clicked on live yet.
 - **Verified (Dec 22, 2026):** 9 tests on real PostgreSQL (zone / territory / region, country default, law locks, tenant lock, onboarding). Real browser: 40 pages with all on, all off, all on again; menu and pages the same as at the start. A bill made with everything off has the same total and tax.
+
+### Bill scan: no made-up data (Dec 23, 2026) — **CODE READY, NOT ON LIVE**
+
+Owner decision 23 Dec 2026: keep the Gemini key for bill scan, and stop the made-up bill.
+
+- **Cannot read the bill:** the scan answers `422 BILL_UNREADABLE` and saves nothing. Before, it answered with a sample bill (Mahaveer Pharma) at 95 %.
+- **Cannot read a value:** it stays empty and the screen lists it. Batch, expiry, MRP, rate, quantity, supplier, invoice number and date are never guessed. Before, three layers filled them in.
+- **Auto-save to stock** only when every value was read, rate is not above MRP, and the lines match the printed total within 2.00 (`src/lib/scanner/bill-check.ts`). Otherwise the answer carries `needsReview`.
+- **Also fixed:** strength cut from the name (TELMA 40 became TELMA), 0 % GST turned into 12 %, CSV and Excel expiry dates, counter camera showing sample medicines when it recognised nothing.
+- **Tests:** `no-invented-bill-data.test.ts`, `scan-routes.test.ts`. Gemini answers are simulated; no real Gemini call was made.
